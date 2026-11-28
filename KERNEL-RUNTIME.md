@@ -148,8 +148,17 @@ the type tag in the word preceding its fields. Constructors run normally.
 `InstanceProbe.Mod` holds one instance locked while updating another, then
 waits on a predicate involving the first receiver and a method parameter.
 Mappings live until process exit; this bootstrap allocator has no collector,
-disposal or realtime allocation support. Compiler-generated `{ACTIVE}` startup
-is the next integration step.
+disposal or realtime allocation support.
+
+`NEW` also starts one `{ACTIVE}` body per instance on a Linux thread with a
+128 KiB guarded stack. The constructor runs before activation. The owner can
+call `KernelInstances.Join(worker)` once after `NEW` returns, outside locks
+needed by the body. A successful join reclaims the thread stack; it does not
+dispose the object. Stack or thread creation failure halts activation rather
+than returning an apparently live worker. Priority, SAFE restart semantics and
+multiple active bodies in one inheritance chain are unsupported. The static
+`ActivityProbe.Mod` runs two `{ACTIVE, EXCLUSIVE}` workers, verifies distinct
+thread IDs, exchanges state through `AWAIT`, and joins both.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared

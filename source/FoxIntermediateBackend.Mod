@@ -7674,6 +7674,27 @@ TYPE
 			callingConvention: SyntaxTree.CallingConvention;
 			temporaryVariableDesignator: SyntaxTree.Designator;
 
+			PROCEDURE SupportedKernelBodies(type: SyntaxTree.RecordType): BOOLEAN;
+			VAR found: BOOLEAN; proc: SyntaxTree.Procedure; body: SyntaxTree.Body;
+			BEGIN
+				found := FALSE;
+				WHILE type # NIL DO
+					proc := type.recordScope.bodyProcedure;
+					IF proc # NIL THEN
+						body := proc.procedureScope.body;
+						IF body.isActive THEN
+							IF found THEN Error(position,"kernel objects support one active body per instance"); RETURN FALSE END;
+							IF body.isSafe OR (body.priority # NIL) THEN
+								Error(position,"SAFE and PRIORITY are unsupported for kernel activities"); RETURN FALSE
+							END;
+							found := TRUE
+						END
+					END;
+					type := type.GetBaseRecord()
+				END;
+				RETURN TRUE
+			END SupportedKernelBodies;
+
 			PROCEDURE CallBodies(self: IntermediateCode.Operand; type: SyntaxTree.Type);
 			VAR recordScope: SyntaxTree.RecordScope; procedure: SyntaxTree.Procedure; body: SyntaxTree.Body; flags: SIGNED32;
 				priority: IntermediateCode.Operand;
@@ -7691,7 +7712,11 @@ TYPE
 					procedure := recordScope.bodyProcedure;
 					body := procedure.procedureScope.body;
 					Emit(Push(position,self));
-					IF body.isActive THEN
+					IF body.isActive & backend.kernelMonitors THEN
+						StaticCallOperand(procedure,callop);
+						Emit(Push(position,callop.op)); Emit(Push(position,self));
+						CallThis(position,"KernelInstances","Activate",2)
+					ELSIF body.isActive THEN
 						StaticCallOperand(procedure,callop);
 						Emit(Push(position,callop.op));
 						IF body.priority # NIL THEN Evaluate(body.priority,op); priority := op.op;
@@ -7842,8 +7867,9 @@ TYPE
 					END;
 					IF needsTrace THEN ModifyAssignments(false) END;
 				ELSE (* not cooperative backend *)
-					IF backend.kernelMonitors & recordType.isObject & (recordType.IsActive() OR type.resolvedType.isRealtime) THEN
-						Error(position,"kernel object allocation requires a passive non-realtime object"); RETURN
+					IF backend.kernelMonitors & recordType.isObject THEN
+						IF type.resolvedType.isRealtime THEN Error(position,"kernel object allocation requires a non-realtime object"); RETURN END;
+						IF ~SupportedKernelBodies(recordType) THEN RETURN END
 					END;
 					temporaryVariable := GetTemporaryVariable(SyntaxTree.ValueParameter,type, FALSE, FALSE (* untraced *));
 					IF temporaryVariable # NIL THEN

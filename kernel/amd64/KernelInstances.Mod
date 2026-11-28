@@ -1,13 +1,18 @@
 MODULE KernelInstances;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, M := KernelMonitors, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, M := KernelMonitors, T := KernelThreads, Sys := LinuxAMD64Syscalls;
 
 (* Bootstrap allocation for simple-metadata OBJECTs. Each zeroed mapping
    contains a private monitor and the descriptor word immediately before
    the aligned receiver. The descriptor starts with the payload size. *)
-CONST Prefix = ((SIZEOF(M.Monitor) + SIZEOF(ADDRESS) + 15) DIV 16) * 16;
-TYPE MonitorPtr = POINTER {UNSAFE, UNTRACED} TO M.Monitor;
+TYPE Header = RECORD monitor: M.Monitor; thread: T.Thread END;
+	HeaderPtr = POINTER {UNSAFE, UNTRACED} TO Header;
+CONST Prefix = ((SIZEOF(Header) + SIZEOF(ADDRESS) + 15) DIV 16) * 16;
+	StackBytes = 128 * 1024;
+
+PROCEDURE Of(self: ADDRESS): HeaderPtr;
+BEGIN RETURN SYSTEM.VAL(HeaderPtr,self-Prefix) END Of;
 
 PROCEDURE NewObject*(VAR obj: ADDRESS; tag: ADDRESS);
 VAR bytes, base: SIGNED64;
@@ -21,12 +26,26 @@ BEGIN
 END NewObject;
 
 PROCEDURE Enter*(self: ADDRESS);
-BEGIN M.Enter(SYSTEM.VAL(MonitorPtr,self-Prefix)^) END Enter;
+BEGIN M.Enter(Of(self).monitor) END Enter;
 
 PROCEDURE Leave*(self: ADDRESS);
-BEGIN M.Leave(SYSTEM.VAL(MonitorPtr,self-Prefix)^) END Leave;
+BEGIN M.Leave(Of(self).monitor) END Leave;
 
 PROCEDURE WaitUntil*(self: ADDRESS; predicate: M.Predicate; frame: ADDRESS);
-BEGIN M.WaitUntil(SYSTEM.VAL(MonitorPtr,self-Prefix)^, predicate, frame) END WaitUntil;
+BEGIN M.WaitUntil(Of(self).monitor, predicate, frame) END WaitUntil;
+
+(* Called once by NEW, after initialization. The body takes self as its
+   sole argument, just as for a direct call using the Oberon convention. *)
+PROCEDURE Activate*(body: T.Body; self: ADDRESS);
+BEGIN
+	IF T.Start(Of(self).thread, StackBytes, body, self) # 0 THEN HALT(102) END
+END Activate;
+
+(* Single owner, after NEW returns, outside any monitor needed by the body. *)
+PROCEDURE Join*(obj: OBJECT): SIGNED64;
+BEGIN
+	IF obj = NIL THEN RETURN -22 END;
+	RETURN T.Join(Of(SYSTEM.VAL(ADDRESS,obj)).thread)
+END Join;
 
 END KernelInstances.
