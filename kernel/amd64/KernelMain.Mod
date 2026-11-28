@@ -3,13 +3,14 @@ MODULE KernelMain;
 
 IMPORT SYSTEM, LinuxAMD64Syscalls;
 
+VAR newline: CHAR;
+
 PROCEDURE WriteMessage(CONST text: ARRAY OF CHAR): BOOLEAN;
 BEGIN
 	RETURN LinuxAMD64Syscalls.Call3(1, 1, ADDRESS OF text[0], LEN(text)-1) = LEN(text)-1
 END WriteMessage;
 
 PROCEDURE Run*(): SIGNED64;
-VAR newline: CHAR;
 BEGIN
 	IF ~WriteMessage("aoe on the Linux kernel") THEN RETURN 1 END;
 	newline := 0AX;

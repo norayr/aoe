@@ -158,15 +158,23 @@ echo 'PASS: experimental Linux amd64 syscall ABI, errors and six-argument mmap'
 mkdir -p "$tmp/static/kernel/amd64" "$tmp/static/source"
 cp "$distribution"/kernel/amd64/*.Mod "$distribution/kernel/amd64/build.Tool" "$tmp/static/kernel/amd64/"
 cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
+cp "$distribution/source/Linker.Mod" "$tmp/static/source/"
 cd "$tmp/static/kernel/amd64"
 run "$runner" < build.Tool
 run env LC_ALL=C readelf -lW kernelhello
-contains 'LOAD'
+awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
+     END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernelhello needs dynamic loading'; fi
 run ./kernelhello
 printf 'aoe on the Linux kernel\n' > expected
 cmp expected "$tmp/output" || fail 'bad standalone output'
 reject sh -c 'exec ./kernelhello >&-'
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/StackProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=stackprobe --executable StackProbe
+run ./stackprobe
+printf A > expected
+cmp expected "$tmp/output" || fail 'bad guarded stack output'
+echo 'PASS: standalone guarded stack allocation, protection and release'
 cd "$tmp/work"
 echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
 

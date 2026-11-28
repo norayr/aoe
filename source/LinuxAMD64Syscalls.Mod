@@ -36,4 +36,12 @@ CODE
 	SYSCALL
 END Call6;
 
+PROCEDURE ExitThread*(status: SIGNED64);
+CODE
+	MOV RDI, [RBP + status]
+	MOV EAX, 60
+	SYSCALL
+	UD2
+END ExitThread;
+
 END LinuxAMD64Syscalls.

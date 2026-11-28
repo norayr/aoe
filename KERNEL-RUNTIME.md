@@ -80,12 +80,23 @@ and `.Sym` files belong in the target's own `obj/amd64/`. The hosted compiler
 and linker run as build tools. The resulting image contains only the startup,
 `KernelMain` and syscall modules and needs only the kernel at execution time.
 
-`KernelStart` provides the ELF header, calls `KernelMain.Run`, and passes the
-result to Linux `exit`. Its end marker must be linked last. The image has one
-read/execute segment and a non-executable stack. Stack locals are writable;
-before introducing mutable globals, add a separate writable data segment.
+`KernelStart` calls `KernelMain.Run` and passes the result to Linux `exit`.
+The recipe first builds the hosted linker from source so even an older aoe
+installation can generate this target. `Linker.Link --fileFormat=ELF64`
+uses the first opening procedure as its entry point. It places code and
+constants in a read/execute segment, mutable globals on separate read/write
+pages, and requests a non-executable stack. No end marker or fixed address for
+individual globals is needed. This writer targets page-aligned Linux amd64
+images with byte-addressed, relocatable A2 sections.
 This target exercises standalone startup; it has no heap, collector, module
 loader or active-object scheduler yet.
+
+`KernelStacks.Allocate` maps a private range for a downward-growing amd64
+stack. `[bottom, top)` is writable and non-executable; the 4 KiB immediately
+below `bottom` is inaccessible. The caller owns the descriptor and must not
+release it until the kernel thread has exited. `tests/kernel/StackProbe.Mod`
+exercises this allocator in a separate static executable, including the guard
+boundary and unmapping. The probe runs on its original Linux startup stack.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
