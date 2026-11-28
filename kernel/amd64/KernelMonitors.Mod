@@ -7,7 +7,7 @@ TYPE Predicate* = PROCEDURE(context: ADDRESS): BOOLEAN;
 	Link = POINTER {UNSAFE, UNTRACED} TO Waiter;
 	Waiter = RECORD next: Link; predicate: Predicate; context: ADDRESS; notice: N.Notification END;
 	Queue = RECORD head, tail: Link END;
-	Monitor* = RECORD lock: M.Mutex; reserved: BOOLEAN; conditions, entrants: Queue END;
+	Monitor* = RECORD {FINAL} lock: M.Mutex; reserved: BOOLEAN; conditions, entrants: Queue END;
 
 VAR empty: N.Notification;
 

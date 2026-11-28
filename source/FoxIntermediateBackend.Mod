@@ -1278,6 +1278,7 @@ TYPE
 
 		profile: BOOLEAN;
 		profileId, profileInit: IntermediateCode.Section;
+		kernelMonitor: IntermediateCode.Section;
 		profileInitPatchPosition: SIZE;
 		numberProcedures: SIGNED32;
 		procedureResultDesignator : SyntaxTree.Designator;
@@ -11400,7 +11401,15 @@ TYPE
 			IF Trace THEN TraceEnter("VisitAwaitStatement") END;
 			IF profile THEN ProfilerEnterExit(numberProcedures, FALSE) END;
 
-			IF backend.cooperative THEN
+			IF backend.kernelMonitors THEN
+				IF ~PushKernelMonitor() THEN RETURN END;
+				proc := x.procedure;
+				GetCodeSectionNameForSymbol(proc,name);
+				symbol := NewSection(module.allSections, Sections.CodeSection, name,proc,commentPrintout # NIL);
+				IntermediateCode.InitAddress(res, addressType, name,GetFingerprint(proc), 0);
+				Emit(Push(position,res)); Emit(Push(position,fp));
+				CallThis(position,"KernelMonitors","WaitUntil",3);
+			ELSIF backend.cooperative THEN
 				startL := NewLabel();
 				trueL := NewLabel();
 				SetLabel(startL);
@@ -11443,6 +11452,32 @@ TYPE
 
 			IF Trace THEN TraceExit("VisitAwaitStatement") END;
 		END AwaitStatement;
+
+		(* Module EXCLUSIVE blocks share writable, zero-initialized storage.
+		   Read its layout from the target symbol file rather than copying it
+		   into the compiler. Object monitors require per-instance storage. *)
+		PROCEDURE PushKernelMonitor(): BOOLEAN;
+		VAR scope: SyntaxTree.Scope; runtime: SyntaxTree.Module; td: SyntaxTree.TypeDeclaration;
+			name: Basic.SegmentedName; type: SyntaxTree.Type; op: IntermediateCode.Operand;
+		BEGIN
+			scope := currentScope;
+			WHILE scope.outerScope IS SyntaxTree.ProcedureScope DO scope := scope.outerScope END;
+			IF ~(scope.outerScope IS SyntaxTree.ModuleScope) THEN
+				Error(position,"kernel monitors require a module-level EXCLUSIVE block"); RETURN FALSE
+			END;
+			IF kernelMonitor = NIL THEN
+				IF ~AddImport("KernelMonitors",runtime,TRUE) THEN RETURN FALSE END;
+				td := runtime.moduleScope.FindTypeDeclaration(SyntaxTree.NewIdentifier("Monitor"));
+				IF td = NIL THEN Error(position,"missing KernelMonitors.Monitor"); RETURN FALSE END;
+				type := td.declaredType.resolvedType;
+				Global.GetModuleSegmentedName(module.module,name); Basic.SuffixSegmentedName(name,Basic.MakeString("@KernelMonitor"));
+				kernelMonitor := NewSection(module.allSections,Sections.VarSection,name,NIL,FALSE);
+				kernelMonitor.SetPositionOrAlignment(FALSE,ToMemoryUnits(system,system.AlignmentOf(system.variableAlignment,type)));
+				kernelMonitor.Emit(Reserve(position,ToMemoryUnits(system,system.SizeOf(type))))
+			END;
+			IntermediateCode.InitAddress(op,addressType,kernelMonitor.name,0,0);
+			Emit(Push(position,op)); RETURN TRUE
+		END PushKernelMonitor;
 
 		PROCEDURE StatementSequence(x: SyntaxTree.StatementSequence);
 		VAR statement: SyntaxTree.Statement; i: SIZE;
@@ -11503,6 +11538,13 @@ TYPE
 			IF dump # NIL THEN
 				IF lock THEN dump.String("lock") ELSE dump.String("unlock") END;
 				dump.Ln;dump.Update;
+			END;
+			IF backend.kernelMonitors THEN
+				IF PushKernelMonitor() THEN
+					IF lock THEN CallThis(position,"KernelMonitors","Enter",1)
+					ELSE CallThis(position,"KernelMonitors","Leave",1) END
+				END;
+				RETURN
 			END;
 			PushSelfPointer;
 			IF backend.cooperative THEN
@@ -14157,6 +14199,7 @@ TYPE
 		profile-: BOOLEAN;
 		noRuntimeChecks: BOOLEAN;
 		simpleMetaData-: BOOLEAN;
+		kernelMonitors: BOOLEAN;
 		noAsserts: BOOLEAN;
 		optimize-: BOOLEAN;
 		cooperative-: BOOLEAN;
@@ -14268,7 +14311,12 @@ TYPE
 		END SupportedImmediate;
 
 		PROCEDURE ProcessSyntaxTreeModule*(syntaxTreeModule: SyntaxTree.Module): Formats.GeneratedModule;
-		BEGIN RETURN ProcessIntermediateCodeModule(GenerateIntermediate(syntaxTreeModule, SupportedInstruction, SupportedImmediate))
+		BEGIN
+			IF kernelMonitors & (~simpleMetaData OR cooperative) THEN
+				Error(syntaxTreeModule.sourceName,Basic.invalidPosition,Streams.Invalid,"kernel monitors require non-cooperative simple metadata");
+				RETURN NIL
+			END;
+			RETURN ProcessIntermediateCodeModule(GenerateIntermediate(syntaxTreeModule, SupportedInstruction, SupportedImmediate))
 		END ProcessSyntaxTreeModule;
 
 		PROCEDURE ProcessIntermediateCodeModule*(intermediateCodeModule: Formats.GeneratedModule): Formats.GeneratedModule;
@@ -14316,6 +14364,7 @@ TYPE
 			options.Add(0X,"noRuntimeChecks",Options.Flag);
 			options.Add(0X,"noAsserts",Options.Flag);
 			options.Add(0X,"metaData",Options.String);
+			options.Add(0X,"kernelMonitors",Options.Flag);
 			options.Add('o',"optimize", Options.Flag);
 			options.Add(0X,"preregisterStatic", Options.Flag);
 			options.Add(0X,"cellsAreObjects", Options.Flag);
@@ -14334,6 +14383,7 @@ TYPE
 			noRuntimeChecks := options.GetFlag("noRuntimeChecks");
 			noAsserts := options.GetFlag("noAsserts");
 			cooperative := options.GetFlag("cooperative");
+			kernelMonitors := options.GetFlag("kernelMonitors");
 			IF options.GetString("objectFile",string) & (string = "Minos") THEN
 				simpleMetaData := TRUE
 			END;

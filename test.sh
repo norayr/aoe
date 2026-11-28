@@ -527,6 +527,18 @@ rm obj/amd64/PolpoTypes.Obj obj/amd64/PolpoTypes.Sym obj/amd64/PolpoTypesTest.Ob
 rm obj/amd64/LinuxRuntimeTypes.Obj obj/amd64/LinuxRuntimeTypes.Sym
 echo 'PASS: rebuilt compiler supports polpo fixed-width type aliases across modules'
 echo 'PASS: Linux amd64 runtime type layouts'
+# Exercise the new backend with the freshly built compiler and the isolated
+# simple-metadata runtime prepared above, not the hosted Objects module.
+cd "$tmp/static/kernel/amd64"
+rebuilt="$tmp/selfhost/bin/amd64/aoe"
+fixture="$distribution/tests/kernel/LanguageMonitorProbe.Mod"
+reject "$rebuilt" Compiler.Compile --kernelMonitors "$fixture"
+contains 'kernel monitors require non-cooperative simple metadata'
+run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$fixture"
+run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=languageprobe --executable KernelMonitors LanguageMonitorProbe
+run timeout 15 ./languageprobe
+echo 'PASS: compiled module EXCLUSIVE and AWAIT on kernel threads'
+cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
 mkdir "$tmp/generation1"

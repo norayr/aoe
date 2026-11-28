@@ -129,8 +129,17 @@ protected state. On leaving or suspending, the owner reserves the monitor for
 the first eligible condition waiter, ahead of ordinary entrants. Waiters use
 their own stack frames; they must not be cancelled while queued. The predicate
 may run on the releasing thread and must neither block nor re-enter the
-monitor. `tests/kernel/MonitorProbe.Mod` exercises the explicit procedure API;
-compiler-generated `EXCLUSIVE` and `AWAIT` still use the hosted runtime.
+monitor. `tests/kernel/MonitorProbe.Mod` exercises the explicit procedure API.
+
+With a compiler rebuilt from source, `--metaData=simple --kernelMonitors`
+compiles module-level `EXCLUSIVE` and `AWAIT` for this runtime. Each protected
+module has its own zeroed monitor. Fox reads its size and alignment from the
+target `KernelMonitors.Sym`, emits calls to `Enter` and `Leave`, and passes
+the generated condition procedure and its enclosing frame to `WaitUntil`.
+Include `KernelMonitors` in the static link list. `LanguageMonitorProbe.Mod`
+tests a condition capturing a worker's local variable and monitor release on
+return. Object-instance monitors and compiler-generated `{ACTIVE}` startup
+remain separate integration steps.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
