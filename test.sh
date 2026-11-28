@@ -183,6 +183,10 @@ run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=mutexprobe --executable MutexProbe
 run timeout 15 ./mutexprobe
 echo 'PASS: kernel threads sharing a futex mutex under contention'
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/NotificationProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=notificationprobe --executable NotificationProbe
+run timeout 15 ./notificationprobe
+echo 'PASS: early signals and repeated kernel thread notifications'
 cd "$tmp/work"
 echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
 

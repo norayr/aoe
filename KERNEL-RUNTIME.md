@@ -115,6 +115,14 @@ so the releasing thread knows to wake a waiter. Keep its address stable and
 unlock only from the owning thread. `tests/kernel/MutexProbe.Mod` exercises
 try-lock and checks a shared counter after joining eight writers.
 
+`KernelNotifications` retains one pending signal for a single receiver. A
+signal arriving before `Wait` is consumed without a syscall; repeated signals
+coalesce. If the receiver is preparing to sleep, the sender changes the futex
+word before waking it, so Linux cannot put it to sleep on a stale value. A
+monitor can use this after registering its waiter under the monitor lock: the
+notification bridges the gap between unlocking and waiting. The monitor still
+owns predicate checks and the choice of which waiter to signal.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function
