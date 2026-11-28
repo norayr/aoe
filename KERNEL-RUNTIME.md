@@ -98,6 +98,16 @@ release it until the kernel thread has exited. `tests/kernel/StackProbe.Mod`
 exercises this allocator in a separate static executable, including the guard
 boundary and unmapping. The probe runs on its original Linux startup stack.
 
+`KernelThreads.Start` runs a freestanding Oberon procedure on a guarded stack
+in a Linux thread sharing the caller's address space. Linux writes the thread
+ID into the descriptor before `clone` returns to the parent and clears it
+during thread exit. `Join` waits on that word with a futex before unmapping
+the stack. Keep the descriptor at a stable address, under one owner's control,
+from `Start` through `Join`; keep the callback argument alive for that interval
+too. `tests/kernel/ThreadProbe.Mod` checks shared results, thread identity and
+descriptor reuse. These primitives do not yet install thread-local runtime
+state, register stacks with a collector or implement Active Oberon monitors.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function

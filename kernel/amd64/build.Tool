@@ -3,6 +3,7 @@
 Compiler.Compile -p=Unix64 ../../source/Linker.Mod
 Compiler.Compile -p=Unix64 --metaData=simple ../../source/LinuxAMD64Syscalls.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelStacks.Mod
+Compiler.Compile -p=Unix64 --metaData=simple KernelThreads.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelMain.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelStart.Mod
 Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=kernelhello --executable LinuxAMD64Syscalls KernelMain KernelStart

@@ -175,6 +175,10 @@ run ./stackprobe
 printf A > expected
 cmp expected "$tmp/output" || fail 'bad guarded stack output'
 echo 'PASS: standalone guarded stack allocation, protection and release'
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/ThreadProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=threadprobe --executable ThreadProbe
+run timeout 15 ./threadprobe
+echo 'PASS: standalone kernel threads, shared results, join and descriptor reuse'
 cd "$tmp/work"
 echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
 
