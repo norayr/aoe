@@ -123,6 +123,15 @@ monitor can use this after registering its waiter under the monitor lock: the
 notification bridges the gap between unlocking and waiting. The monitor still
 owns predicate checks and the choice of which waiter to signal.
 
+`KernelMonitors` provides `Enter`, `WaitUntil` and `Leave` for a zeroed,
+non-recursive monitor. The owner can wait on a side-effect-free predicate of
+protected state. On leaving or suspending, the owner reserves the monitor for
+the first eligible condition waiter, ahead of ordinary entrants. Waiters use
+their own stack frames; they must not be cancelled while queued. The predicate
+may run on the releasing thread and must neither block nor re-enter the
+monitor. `tests/kernel/MonitorProbe.Mod` exercises the explicit procedure API;
+compiler-generated `EXCLUSIVE` and `AWAIT` still use the hosted runtime.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function

@@ -187,6 +187,10 @@ run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=notificationprobe --executable NotificationProbe
 run timeout 15 ./notificationprobe
 echo 'PASS: early signals and repeated kernel thread notifications'
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/MonitorProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=monitorprobe --executable MonitorProbe
+run timeout 15 ./monitorprobe
+echo 'PASS: kernel monitor predicate selection and handoff before re-entry'
 cd "$tmp/work"
 echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
 
