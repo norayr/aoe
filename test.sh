@@ -201,6 +201,10 @@ run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=monitorprobe --executable MonitorProbe
 run timeout 15 ./monitorprobe
 echo 'PASS: kernel monitor predicate selection and handoff before re-entry'
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$distribution/tests/kernel/PipeProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=pipeprobe --executable KernelInstances PipeProbe
+run timeout 15 ./pipeprobe
+echo 'PASS: shared kernel pipe, ring wraparound, draining EOF and reader abandonment'
 cd "$tmp/work"
 echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
 

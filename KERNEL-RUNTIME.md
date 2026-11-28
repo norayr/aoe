@@ -177,6 +177,14 @@ and joins it before reporting success or failure. The worker copies binary
 data until EOF using a 4 KiB buffer. Linux pipes connect this standalone
 program to other executables; aoe's in-process shell pipelines use A2 streams.
 
+For stages running as active objects inside one freestanding process, use
+`KernelPipes.Pipe`. One writer and one reader share a 4 KiB ring. `Write` and
+`Read` take a byte array, offset and count; callers advance by the returned
+byte count and handle short transfers. `CloseWrite` lets the reader drain all
+buffered bytes before EOF. A stage that stops reading calls `CloseRead`, so a
+producer waiting for space wakes and receives `BrokenPipe` on a nonempty write.
+`tests/kernel/PipeProbe.Mod` shows both endpoint lifetimes.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function

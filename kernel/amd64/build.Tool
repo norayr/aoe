@@ -10,6 +10,7 @@ Compiler.Compile -p=Unix64 --metaData=simple KernelMutexes.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelNotifications.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelMonitors.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelInstances.Mod
+Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors KernelPipes.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelMain.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelStart.Mod
 Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=kernelhello --executable LinuxAMD64Syscalls KernelMain KernelStart
