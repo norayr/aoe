@@ -542,10 +542,21 @@ run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$d
 run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=instanceprobe --executable KernelInstances InstanceProbe
 run timeout 15 ./instanceprobe
 echo 'PASS: independent kernel object monitors and receiver-specific AWAIT'
+run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$distribution/tests/kernel/ActivityWorkers.Mod"
 run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$distribution/tests/kernel/ActivityProbe.Mod"
 run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=activityprobe --executable KernelInstances ActivityProbe
 run timeout 15 ./activityprobe
-echo 'PASS: compiled active bodies on kernel threads, initialization, AWAIT and join'
+echo 'PASS: separately compiled active bodies on kernel threads, initialization, AWAIT and join'
+run "$rebuilt" < "$distribution/kernel/amd64/copy.Tool"
+run env LC_ALL=C readelf -lW kernelcopy
+if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernelcopy needs dynamic loading'; fi
+run sh -c 'cat "$1" | ./kernelcopy' sh "$runner"
+cmp "$runner" "$tmp/output" || fail 'kernelcopy binary transfer'
+run ./kernelcopy < /dev/null
+[ ! -s "$tmp/output" ] || fail 'kernelcopy emitted bytes on EOF'
+reject sh -c 'exec ./kernelcopy <&-'
+reject sh -c 'exec ./kernelcopy >&-' < "$runner"
+echo 'PASS: standalone active-object CLI filter, binary pipe, EOF and I/O errors'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

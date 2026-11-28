@@ -4,3 +4,5 @@
 /kernel/amd64/obj/
 /kernel/amd64/kernelhello
 /kernel/amd64/kernelhello.log
+/kernel/amd64/kernelcopy
+/kernel/amd64/kernelcopy.log

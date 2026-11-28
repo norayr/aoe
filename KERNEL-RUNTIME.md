@@ -157,8 +157,25 @@ needed by the body. A successful join reclaims the thread stack; it does not
 dispose the object. Stack or thread creation failure halts activation rather
 than returning an apparently live worker. Priority, SAFE restart semantics and
 multiple active bodies in one inheritance chain are unsupported. The static
-`ActivityProbe.Mod` runs two `{ACTIVE, EXCLUSIVE}` workers, verifies distinct
+`ActivityProbe.Mod` imports `ActivityWorkers.Worker` from a separately compiled
+module, constructs two `{ACTIVE, EXCLUSIVE}` instances, verifies distinct
 thread IDs, exchanges state through `AWAIT`, and joins both.
+
+## Running an active-object CLI filter
+
+With a freshly self-hosted distribution (see `BUILD.md`), run:
+
+```sh
+cd kernel/amd64
+../../aoe < build.Tool
+../../aoe < copy.Tool
+printf 'hello from stdin\n' | ./kernelcopy
+```
+
+`kernelcopy` borrows standard input and output, starts a `KernelStreamCopy.Worker`
+and joins it before reporting success or failure. The worker copies binary
+data until EOF using a 4 KiB buffer. Linux pipes connect this standalone
+program to other executables; aoe's in-process shell pipelines use A2 streams.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
