@@ -108,6 +108,13 @@ too. `tests/kernel/ThreadProbe.Mod` checks shared results, thread identity and
 descriptor reuse. These primitives do not yet install thread-local runtime
 state, register stacks with a collector or implement Active Oberon monitors.
 
+`KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
+threads. A zeroed mutex is unlocked. Uncontended acquisition and release use
+amd64 atomics; contended acquisition marks the mutex before entering the kernel
+so the releasing thread knows to wake a waiter. Keep its address stable and
+unlock only from the owning thread. `tests/kernel/MutexProbe.Mod` exercises
+try-lock and checks a shared counter after joining eight writers.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function
