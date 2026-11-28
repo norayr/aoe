@@ -138,8 +138,18 @@ target `KernelMonitors.Sym`, emits calls to `Enter` and `Leave`, and passes
 the generated condition procedure and its enclosing frame to `WaitUntil`.
 Include `KernelMonitors` in the static link list. `LanguageMonitorProbe.Mod`
 tests a condition capturing a worker's local variable and monitor release on
-return. Object-instance monitors and compiler-generated `{ACTIVE}` startup
-remain separate integration steps.
+return.
+
+The same option supports passive `OBJECT` instances. Compile the allocating
+code and the object's methods with the same target options and explicitly
+include `KernelInstances` in the static link. `NEW` uses the simple descriptor's
+size to allocate one zeroed private mapping, with a monitor per receiver and
+the type tag in the word preceding its fields. Constructors run normally.
+`InstanceProbe.Mod` holds one instance locked while updating another, then
+waits on a predicate involving the first receiver and a method parameter.
+Mappings live until process exit; this bootstrap allocator has no collector,
+disposal or realtime allocation support. Compiler-generated `{ACTIVE}` startup
+is the next integration step.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared

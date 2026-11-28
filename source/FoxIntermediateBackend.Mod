@@ -7842,6 +7842,9 @@ TYPE
 					END;
 					IF needsTrace THEN ModifyAssignments(false) END;
 				ELSE (* not cooperative backend *)
+					IF backend.kernelMonitors & recordType.isObject & (recordType.IsActive() OR type.resolvedType.isRealtime) THEN
+						Error(position,"kernel object allocation requires a passive non-realtime object"); RETURN
+					END;
 					temporaryVariable := GetTemporaryVariable(SyntaxTree.ValueParameter,type, FALSE, FALSE (* untraced *));
 					IF temporaryVariable # NIL THEN
 						Symbol(temporaryVariable,l); (*Designate(temporaryVariable,l)*)
@@ -7858,12 +7861,13 @@ TYPE
 					Emit(Push(position,reg));
 					ReleaseIntermediateOperand(reg);
 
-					(* push realtime flag *)
-					IF type.resolvedType.isRealtime THEN Emit(Push(position,true));
-					ELSE Emit(Push(position,false));
+					IF backend.kernelMonitors & recordType.isObject THEN
+						CallThis(position,"KernelInstances","NewObject",2)
+					ELSE
+						IF type.resolvedType.isRealtime THEN Emit(Push(position,true));
+						ELSE Emit(Push(position,false)) END;
+						CallThis(position,"Heaps","NewRec",3)
 					END;
-
-					CallThis(position,"Heaps","NewRec", 3);
 					(* check allocation success, if not successful then do not call initializers and bodies *)
 					IntermediateCode.InitRegister(pointer,addressType,IntermediateCode.GeneralPurposeRegister,AcquireRegister(addressType,IntermediateCode.GeneralPurposeRegister));
 					Emit(Pop(position,pointer));
@@ -11396,19 +11400,19 @@ TYPE
 		PROCEDURE AwaitStatement(x: SyntaxTree.AwaitStatement);
 		VAR proc: SyntaxTree.Procedure; res: IntermediateCode.Operand; symbol: Sections.Section;
 			call: IntermediateCode.Operand; label, startL, trueL: Label; name: Basic.SegmentedName;
-			result: Operand;
+			result: Operand; runtimeName: SyntaxTree.IdentifierString;
 		BEGIN
 			IF Trace THEN TraceEnter("VisitAwaitStatement") END;
 			IF profile THEN ProfilerEnterExit(numberProcedures, FALSE) END;
 
 			IF backend.kernelMonitors THEN
-				IF ~PushKernelMonitor() THEN RETURN END;
+				IF ~PushKernelMonitor(runtimeName) THEN RETURN END;
 				proc := x.procedure;
 				GetCodeSectionNameForSymbol(proc,name);
 				symbol := NewSection(module.allSections, Sections.CodeSection, name,proc,commentPrintout # NIL);
 				IntermediateCode.InitAddress(res, addressType, name,GetFingerprint(proc), 0);
 				Emit(Push(position,res)); Emit(Push(position,fp));
-				CallThis(position,"KernelMonitors","WaitUntil",3);
+				CallThis(position,runtimeName,"WaitUntil",3);
 			ELSIF backend.cooperative THEN
 				startL := NewLabel();
 				trueL := NewLabel();
@@ -11455,16 +11459,20 @@ TYPE
 
 		(* Module EXCLUSIVE blocks share writable, zero-initialized storage.
 		   Read its layout from the target symbol file rather than copying it
-		   into the compiler. Object monitors require per-instance storage. *)
-		PROCEDURE PushKernelMonitor(): BOOLEAN;
+		   into the compiler. Object methods pass the receiver instead. *)
+		PROCEDURE PushKernelMonitor(VAR runtimeName: SyntaxTree.IdentifierString): BOOLEAN;
 		VAR scope: SyntaxTree.Scope; runtime: SyntaxTree.Module; td: SyntaxTree.TypeDeclaration;
 			name: Basic.SegmentedName; type: SyntaxTree.Type; op: IntermediateCode.Operand;
 		BEGIN
 			scope := currentScope;
 			WHILE scope.outerScope IS SyntaxTree.ProcedureScope DO scope := scope.outerScope END;
-			IF ~(scope.outerScope IS SyntaxTree.ModuleScope) THEN
-				Error(position,"kernel monitors require a module-level EXCLUSIVE block"); RETURN FALSE
+			IF (scope.outerScope IS SyntaxTree.RecordScope) & scope.outerScope(SyntaxTree.RecordScope).ownerRecord.isObject THEN
+				runtimeName := "KernelInstances"; PushSelfPointer; RETURN TRUE
 			END;
+			IF ~(scope.outerScope IS SyntaxTree.ModuleScope) THEN
+				Error(position,"kernel monitors require a module or OBJECT receiver"); RETURN FALSE
+			END;
+			runtimeName := "KernelMonitors";
 			IF kernelMonitor = NIL THEN
 				IF ~AddImport("KernelMonitors",runtime,TRUE) THEN RETURN FALSE END;
 				td := runtime.moduleScope.FindTypeDeclaration(SyntaxTree.NewIdentifier("Monitor"));
@@ -11530,6 +11538,7 @@ TYPE
 		END PushSelfPointer;
 
 		PROCEDURE Lock(lock: BOOLEAN);
+		VAR runtimeName: SyntaxTree.IdentifierString;
 		BEGIN
 			IF Trace THEN TraceEnter("Lock") END;
 			IF profile THEN ProfilerEnterExit(numberProcedures, FALSE) END;
@@ -11540,9 +11549,9 @@ TYPE
 				dump.Ln;dump.Update;
 			END;
 			IF backend.kernelMonitors THEN
-				IF PushKernelMonitor() THEN
-					IF lock THEN CallThis(position,"KernelMonitors","Enter",1)
-					ELSE CallThis(position,"KernelMonitors","Leave",1) END
+				IF PushKernelMonitor(runtimeName) THEN
+					IF lock THEN CallThis(position,runtimeName,"Enter",1)
+					ELSE CallThis(position,runtimeName,"Leave",1) END
 				END;
 				RETURN
 			END;
@@ -14399,7 +14408,8 @@ TYPE
 			cellsAreObjects := options.GetFlag("cellsAreObjects");
 			preciseGC := options.GetFlag("preciseGC");
 			trackLeave := options.GetFlag("trackLeave");
-			writeBarriers := options.GetFlag("writeBarriers");
+			(* The standalone instance allocator has no tracing collector. *)
+			writeBarriers := options.GetFlag("writeBarriers") & ~kernelMonitors;
 			experiment := options.GetFlag("experiment");
 			IF simpleMetaData THEN preciseGC := FALSE END;
 		END GetOptions;

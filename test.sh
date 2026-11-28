@@ -538,6 +538,10 @@ run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$f
 run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=languageprobe --executable KernelMonitors LanguageMonitorProbe
 run timeout 15 ./languageprobe
 echo 'PASS: compiled module EXCLUSIVE and AWAIT on kernel threads'
+run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$distribution/tests/kernel/InstanceProbe.Mod"
+run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=instanceprobe --executable KernelInstances InstanceProbe
+run timeout 15 ./instanceprobe
+echo 'PASS: independent kernel object monitors and receiver-specific AWAIT'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
