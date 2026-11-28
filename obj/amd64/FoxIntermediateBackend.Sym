@@ -247,6 +247,7 @@ TYPE
 		indexCounter: SIGNED32; 
 		profile: BOOLEAN; 
 		profileId, profileInit: IntermediateCode.Section; 
+		kernelMonitor: IntermediateCode.Section; 
 		profileInitPatchPosition: SIZE; 
 		numberProcedures: SIGNED32; 
 		procedureResultDesignator: SyntaxTree.Designator; 
@@ -461,6 +462,7 @@ TYPE
 		PROCEDURE ^ ExitStatement(x: SyntaxTree.ExitStatement); 
 		PROCEDURE ^ ReturnStatement(x: SyntaxTree.ReturnStatement); 
 		PROCEDURE ^ AwaitStatement(x: SyntaxTree.AwaitStatement); 
+		PROCEDURE ^ PushKernelMonitor(VAR runtimeName: SyntaxTree.IdentifierString): BOOLEAN; 
 		PROCEDURE ^ StatementSequence(x: SyntaxTree.StatementSequence); 
 		PROCEDURE ^ PushSelfPointer; 
 		PROCEDURE ^ Lock(lock: BOOLEAN); 
@@ -557,6 +559,7 @@ TYPE
 		profile-: BOOLEAN; 
 		noRuntimeChecks: BOOLEAN; 
 		simpleMetaData-: BOOLEAN; 
+		kernelMonitors: BOOLEAN; 
 		noAsserts: BOOLEAN; 
 		optimize-: BOOLEAN; 
 		cooperative-: BOOLEAN; 

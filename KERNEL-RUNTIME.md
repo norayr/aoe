@@ -163,7 +163,7 @@ thread IDs, exchanges state through `AWAIT`, and joins both.
 
 ## Running an active-object CLI filter
 
-With a freshly self-hosted distribution (see `BUILD.md`), run:
+From the repository root, using the shipped compiler:
 
 ```sh
 cd kernel/amd64
