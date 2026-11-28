@@ -863,6 +863,11 @@ TYPE
 		DeclareType(Signed16, "SIGNED16", system.globalScope);
 		DeclareType(Signed32, "SIGNED32", system.globalScope);
 		DeclareType(Signed64, "SIGNED64", system.globalScope);
+		(* Oberon-2 names used by polpo. Existing INTEGER and LONGINTEGER keep
+		   their Active Oberon meanings; changing those would break existing ABIs. *)
+		DeclareType(Signed8, "SHORTINT", system.globalScope);
+		DeclareType(Signed32, "LONGINT", system.globalScope);
+		DeclareType(Signed64, "HUGEINT", system.globalScope);
 
 		DeclareType(Unsigned8, "UNSIGNED8", system.globalScope);
 		DeclareType(Unsigned16, "UNSIGNED16", system.globalScope);
@@ -871,6 +876,7 @@ TYPE
 
 		DeclareType(Float32, "FLOAT32", system.globalScope);
 		DeclareType(Float64, "FLOAT64", system.globalScope);
+		DeclareType(Float64, "LONGREAL", system.globalScope);
 
 		DeclareType(Complex32, "COMPLEX32", system.globalScope);
 		DeclareType(Complex64, "COMPLEX64", system.globalScope);

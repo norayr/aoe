@@ -31,6 +31,11 @@ individual source headers for licensing terms.
 GNU GPL version 3, reproduced in `license-polpo.txt`; this does not replace
 the existing A2 source notices or `license.txt`.
 
+`tests/polpo/regex.Mod` is the unmodified polpo `src/common/regex.Mod` at
+revision `5980cb89895246cca9886335d85a5a2ce866b048`, included as a source
+compatibility fixture under the same polpo GPLv3 license. It is compiled in a
+separate test directory, not substituted for aoe's adapted regex module.
+
 The adaptation uses A2 command streams and files instead of the Oberon desktop
 text system, keeps search state local to each invocation for concurrent pipes,
 handles Unix text line endings and growing line buffers, and fixes validation

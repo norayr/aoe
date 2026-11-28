@@ -77,7 +77,7 @@ VAR
 
 	ticks-: SIGNED32;	(** timer ticks. Use Kernel.GetTicks() to read, don't write *)
 
-	prioLow-, prioHigh-: INTEGER;	(* permitted thread priorities *)
+	prioLow-, prioHigh-: SIGNED32;	(* permitted thread priorities *)
 
 	fcr-: SET;	(** default floating-point control register value (default rounding mode is towards -infinity, for ENTIER) *)
 	timerFrequency-: SIGNED64;	(** clock rate of GetTimer in Hz *)
@@ -88,7 +88,7 @@ VAR
 	config: ARRAY 2048 OF CHAR;	(* config strings *)
 
 	logname: ARRAY 32 OF CHAR;
-	logfile: INTEGER;
+	logfile: SIGNED32;
 	traceHeap: BOOLEAN;
 
 	timer0	: SIGNED64;
@@ -897,7 +897,7 @@ END GetTimer;
 
 	(** Acquire a spin-lock. *)
 	PROCEDURE  Acquire*( level: SIGNED32 );   (* non reentrant lock *)
-	VAR i: INTEGER;
+	VAR i: SIGNED32;
 	BEGIN
 		Unix.MtxLock( mtx[level] );
 		IF StrongChecks THEN
@@ -911,7 +911,7 @@ END GetTimer;
 
 	(** Release a spin-lock. *)
 	PROCEDURE  Release*( level: SIGNED32 );
-	VAR i: INTEGER;
+	VAR i: SIGNED32;
 	BEGIN
 		IF StrongChecks THEN
 			ASSERT(taken[level] = Unix.ThrThis( ));
@@ -1084,4 +1084,3 @@ Config strings:
 
 ExtMemSize	Specifies size of extended memory (above 1MB) in MB. This value is not checked for validity. Setting it false may cause the system to fail, possible after running for some time. The memory size is usually detected automatically, but if the detection does not work for some reason, or if you want to limit the amount of memory detected, this string can be set. For example, if the machine has 64MB of memory, this value can be set as ExtMemSize="63".
 *)
-

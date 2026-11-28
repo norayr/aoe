@@ -1,0 +1,49 @@
+# Polpo source compatibility
+
+The goal is to compile useful polpo Oberon-2 sources with aoe's Active Oberon
+compiler and run them in aoe's runtime. This is source compatibility, not
+binary compatibility: the compiler emits A2-format `.Obj` and `.Sym` files in
+aoe's object directory. Existing polpo object files have their own format and
+cannot simply be renamed or loaded as A2 modules.
+
+`tests/polpo/regex.Mod` is an unchanged polpo source module. The test compiles
+it into A2 modules, imports it from an aoe command, and exercises matching and
+nonmatching strings. It runs in its own directory because aoe already ships a
+different module named `regex`. This establishes one working example, not
+general Oberon-2 compatibility. In particular, the test does not replace
+aoe's adapted regex module, which contains fixes absent from the original.
+
+## Work needed
+
+* Define the intended language dialect and integer, real, character, set,
+  pointer and array semantics. On polpo x86, `SHORTINT`, `INTEGER`, `LONGINT`,
+  `HUGEINT`, `REAL` and `LONGREAL` are 8, 16, 32, 64, 32 and 64 bits. The aoe
+  compiler adds `SHORTINT`, `LONGINT`, `HUGEINT` and `LONGREAL` as aliases to
+  `SIGNED8`, `SIGNED32`, `SIGNED64` and `FLOAT64`, respectively. It retains
+  aoe amd64's 32-bit `INTEGER`, 64-bit `LONGINTEGER` and 64-bit `REAL`.
+  These aliases do not provide complete polpo numeric semantics: in particular,
+  the two languages' `INTEGER` and `REAL` still differ. Existing binaries need
+  rebuilding before they can compile sources using the new names.
+* Add targeted compile-and-execute tests for record extension, type-bound
+  procedures, type guards, parameter passing, strings, arrays and modules.
+  Make compiler changes behind an explicit compatibility mode where semantics
+  would otherwise change existing Active Oberon programs.
+* Provide compatible interfaces and implementations for the polpo services
+  used by applications. `Kernel`, `Modules`, files, texts, displays and input
+  are not made compatible merely by parsing the language. Conflicting module
+  names and initialization order need an explicit integration design.
+* Treat architecture-specific `SYSTEM` code and Linux0 assembly as ports, not
+  portable Oberon-2. Polpo's x86 Linux0 uses 32-bit Linux syscall numbers and
+  calling conventions, unlike aoe's current amd64 target.
+* Test garbage collection, module unloading, command dispatch and shared-memory
+  interactions across both styles of code before embedding a full polpo system
+  in the aoe process. A second independent runtime or collector sharing memory
+  cannot be assumed safe.
+
+New aoe code uses explicit-width types such as `SIGNED32` and `UNSIGNED32`.
+As A2 code is incorporated or changed, migrate its numeric types to explicit
+widths, preserving architecture-specific host ABIs. Unchanged polpo fixtures
+are intentionally exempt. The goal is to make the legacy names match polpo,
+including 16-bit `INTEGER`, once the A2 code and module interfaces are ready.
+Grow the fixture suite from real polpo modules and address demonstrated gaps;
+changes to polpo's own tree are not required.

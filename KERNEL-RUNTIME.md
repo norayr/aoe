@@ -1,0 +1,93 @@
+# Linux kernel-only runtime: starting points
+
+The goal is a Linux amd64 aoe executable that runs without a C library or ELF
+interpreter, while retaining the current libc/pthread implementation as a legacy
+build. This is not implemented yet. Linux remains the host kernel for this
+target; a hardware-native runtime and device drivers are separate future work.
+
+## Current boundary
+
+* `source/Linux.Glue.Mod` builds an ELF image requesting the Linux dynamic
+  interpreter and `libdl`, then uses dynamic symbol lookup for startup.
+* `source/Linux.Unix.Mod` resolves libc and pthread functions. Its thread API
+  includes creation, thread-local keys, mutexes, condition variables, sleep,
+  cancellation, and signal-based suspension and resumption.
+* `source/Unix.Objects.Mod` uses that API for active objects, EXCLUSIVE and
+  AWAIT. It also suspends threads and captures their contexts for runtime
+  operations including garbage collection. A replacement must preserve these
+  semantics, not merely create threads.
+* The rest of the runtime still depends on Unix services: memory allocation,
+  file and directory operations, clocks, signals and traps, standard I/O and
+  process startup. `source/Shell.Mod` additionally resolves terminal functions
+  from libc and uses libc directory enumeration for completion.
+
+The current binary's `readelf -l -d bin/amd64/aoe` shows both a requested
+interpreter and a `libdl.so.2` dependency. Removing that dependency alone does
+not remove the later runtime `dlopen` calls.
+
+## Suggested increments
+
+1. Specify and test the thread/runtime contract independently of the backend:
+   active-object startup and exit, EXCLUSIVE, AWAIT, wakeups, thread-local
+   process identity, traps, thread suspension and garbage collection under
+   contention. Keep running the existing shell and self-hosting tests.
+2. Build an opt-in Linux amd64 syscall/ELF startup experiment alongside the
+   existing backend. It must start and exit with no interpreter or shared
+   libraries, and exercise direct syscalls before integrating with aoe.
+3. Implement and stress-test kernel-backed thread and synchronization primitives,
+   including stack ownership, thread exit and safe reclamation. Linux clone and
+   futexes are candidates; signal delivery, GC suspension, memory ordering,
+   cancellation and thread-local storage require explicit designs and tests.
+4. Replace remaining libc services in the opt-in target, integrate the shell,
+   dynamic Oberon module loader, compiler and linker, then self-host. Keep the
+   existing backend selectable until the new one reaches parity.
+
+`tests/ActiveObjectContract.Mod` currently checks concurrent startup, monitor
+exclusion, AWAIT wakeups, and live worker-stack references across forced garbage
+collections while the workers are waiting. `tests/ActiveObjectGCRunning.Mod`
+also checks live references during repeated collections with active workers.
+These tests do not cover every scheduling interleaving, thread cancellation,
+traps or all shutdown paths.
+
+Acceptance requires more than a successful link: inspect ELF program headers and
+dynamic dependencies, run with no userspace loader or libc available, exercise
+active objects and collection under load, test pipelines and the shell, and run
+the self-hosting suite. `/proc` is currently used to find the executable and
+must either be documented as a requirement or replaced for a stricter target.
+
+`source/LinuxAMD64Syscalls.Mod` is an initial, opt-in raw syscall ABI experiment.
+The tests compile and load it in the existing libc-backed runner, checking raw
+errors and a six-argument file mapping. It is not linked into the default
+runner, does not implement threads or standalone startup, and does not establish
+that aoe can run without libc. The 32-bit x86 `src/cli/x86/Linux0.Mod` in
+polpo is a useful reference for the breadth of kernel services, but uses a
+different syscall ABI and Oberon-2 compiler. aoe retains A2's object format and
+its `.Obj`/`.Sym` filenames and separate object directory.
+
+## Building the first standalone target
+
+```sh
+cd kernel/amd64
+../../aoe < build.Tool
+./kernelhello              # aoe on the Linux kernel
+readelf -lWd kernelhello   # no interpreter or dynamic section
+```
+
+Fox's existing `--metaData=simple` omits the full module-loading and reflection
+metadata that normally refers to `Heaps.ProtRecBlockDesc` and `Modules.Module`.
+Compile every module for this static target with that option; its A2 `.Obj`
+and `.Sym` files belong in the target's own `obj/amd64/`. The hosted compiler
+and linker run as build tools. The resulting image contains only the startup,
+`KernelMain` and syscall modules and needs only the kernel at execution time.
+
+`KernelStart` provides the ELF header, calls `KernelMain.Run`, and passes the
+result to Linux `exit`. Its end marker must be linked last. The image has one
+read/execute segment and a non-executable stack. Stack locals are writable;
+before introducing mutable globals, add a separate writable data segment.
+This target exercises standalone startup; it has no heap, collector, module
+loader or active-object scheduler yet.
+
+The eventual windowing system and running polpo inside the same process should
+build on stable runtime and service interfaces. In-process calls and shared
+memory do not by themselves provide isolation or make Linux syscalls function
+calls; the interface between aoe services and the host kernel must stay clear.

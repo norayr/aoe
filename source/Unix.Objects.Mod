@@ -58,7 +58,7 @@ VAR
 	processPointer	: Unix.Key_t;
 
 	newProcess: Process;
-	nextPID: INTEGER;
+	nextPID: SIGNED32;
 
 	finalizerCaller	: FinalizerCaller;
 	mainthread: Unix.Thread_t;
@@ -211,11 +211,11 @@ TYPE
 		threadId-			: Unix.Thread_t;
 		nextProcess-	: Process;	(* next in list of all processes *)
 		stackBottom	-	: ADDRESS;
-		id-				: INTEGER;
+		id-				: SIGNED32;
 		body			: Body;
-		mode-		: INTEGER;
+		mode-		: SIGNED32;
 		flags-			: SET;
-		priority-		: INTEGER;	(* only effective if Aos is running SUID root *)
+		priority-		: SIGNED32;	(* only effective if Aos is running SUID root *)
 		succ			: Process;   		  	(* in ProcessQueue *)
 		obj-			: ProtectedObject;	(* associated active object *)
 		condition-	: Condition;   			(* awaited process' condition *)
@@ -229,7 +229,7 @@ TYPE
 		lastThreadTimes: SIGNED64;
 		gcContext: GCContext;
 
-		PROCEDURE SetMode (mode: INTEGER);
+		PROCEDURE SetMode (mode: SIGNED32);
 		BEGIN
 				Machine.Acquire(Machine.Heaps);(* process does not silently stop or run when GC is active *)
 				SELF.mode := mode;
@@ -330,13 +330,13 @@ TYPE
 			END
 		END Cancel;
 
-		PROCEDURE GetPriority( ): INTEGER;
+		PROCEDURE GetPriority( ): SIGNED32;
 		BEGIN
 			RETURN Unix.ThrGetPriority( threadId )
 		END GetPriority;
 
-		PROCEDURE SetPriority( prio: INTEGER );
-		VAR pr: INTEGER;
+		PROCEDURE SetPriority( prio: SIGNED32 );
+		VAR pr: SIGNED32;
 		BEGIN
 		(*
 			Linux/Solaris11: works only with SUID root and FIFO threads
@@ -349,7 +349,7 @@ TYPE
 		END SetPriority;
 
 
-		PROCEDURE & Initialize( obj: ProtectedObject;  bodyProc: Body;  prio: INTEGER; fl: SET; stacksize: SIZE);
+		PROCEDURE & Initialize( obj: ProtectedObject;  bodyProc: Body;  prio: SIGNED32; fl: SET; stacksize: SIZE);
 		BEGIN
 			SELF.obj := obj;  condition := NIL;  continue := Unix.NewCond( );
 			flags := fl;
@@ -409,7 +409,7 @@ TYPE	GCStatusExt = OBJECT (Heaps.GCStatus)
 
 
 	PROCEDURE BodyStarter;
-	VAR p: Process;  res: INTEGER; sp: ADDRESS;
+	VAR p: Process;  res: SIGNED32; sp: ADDRESS;
 	BEGIN
 		(* make sure the process cannot be GCed in an intermediate unsafe state *)
 		Machine.Acquire(Machine.Heaps);
@@ -460,7 +460,7 @@ TYPE	GCStatusExt = OBJECT (Heaps.GCStatus)
 	END InitProtHeader;
 
 
-	PROCEDURE CreateProcess*( body: Body;  priority: INTEGER;  flags: SET;  obj: ProtectedObject );
+	PROCEDURE CreateProcess*( body: Body;  priority: SIGNED32;  flags: SET;  obj: ProtectedObject );
 	VAR p: Process;  hdr{UNTRACED}: ObjectHeader;
 	BEGIN
 		Unix.MtxLock( createProcess );
@@ -570,7 +570,7 @@ TYPE	GCStatusExt = OBJECT (Heaps.GCStatus)
 		p.Cancel
 	END TerminateThis;
 
-	PROCEDURE SetPriority*( pri: INTEGER );		(* Set the current process' priority. *)
+	PROCEDURE SetPriority*( pri: SIGNED32 );		(* Set the current process' priority. *)
 	VAR me: Process;
 	BEGIN
 		me := CurrentProcess();
@@ -655,7 +655,7 @@ TYPE	GCStatusExt = OBJECT (Heaps.GCStatus)
 		RETURN bp  # NIL;
 	END NextValidStackSegment;
 
-	PROCEDURE GetProcessID*( ): INTEGER;
+	PROCEDURE GetProcessID*( ): SIGNED32;
 	VAR p: Process;
 	BEGIN
 		p := CurrentProcess();
@@ -1046,4 +1046,3 @@ BEGIN
 	TraceProcessHook := NIL;
 	Init;
 END Objects.
-

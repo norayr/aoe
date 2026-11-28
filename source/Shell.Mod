@@ -335,9 +335,13 @@ BEGIN
 					END;
 				END;
 			ELSE
-				IF (ch >= ' ') & (len < MaxLine-1) THEN
-					FOR i := len TO cursor BY -1 DO line[i+1] := line[i] END;
-					line[cursor] := ch; INC(cursor); INC(len);
+				IF ch >= ' ' THEN
+					IF len < MaxLine-1 THEN
+						FOR i := len TO cursor BY -1 DO line[i+1] := line[i] END;
+						line[cursor] := ch; INC(cursor); INC(len);
+					ELSE
+						overflow := TRUE;
+					END;
 				END;
 			END;
 			Redraw(context.out, line, len, cursor);

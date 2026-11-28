@@ -93,12 +93,94 @@ reject "$runner" Compiler.Compile Missing.Mod
 printf 'MissingModule.Run\nSystem.Show still-running\n' > "$tmp/input"
 reject "$runner" < "$tmp/input"
 if grep -Fq still-running "$tmp/output"; then fail 'batch continues after a failed command'; fi
+awk 'BEGIN { for (i=0;i<4100;i++) printf "x"; printf "\nSystem.Show should-not-run\n" }' > "$tmp/input"
+reject "$runner" < "$tmp/input"
+contains 'input line too long'
+if grep -Fq should-not-run "$tmp/output"; then fail 'batch continued after an overlong line'; fi
 run "$runner" System.DoCommands 'Compiler.Compile -p=Unix64 Hello.Mod~ Hello.Run~ System.ListModules~'
 contains 'Hello from an Active Oberon CLI object!'
 if grep -Eq 'XDisplay|WindowManager|WMGraphics|KbdMouse|DisplayRefresher' "$tmp/output"; then
     fail 'loaded a desktop module'
 fi
 echo 'PASS: compile, dynamic loading, active objects, shell, error status and no GUI modules'
+
+# The future kernel-only backend must preserve active-object startup, monitor
+# exclusion, AWAIT wakeups and live stack roots during collection.
+run "$runner" Compiler.Compile "$distribution/tests/ActiveObjectContract.Mod"
+for attempt in 1 2 3; do
+    run timeout 30 "$runner" ActiveObjectContract.Run
+    contains 'active object contract passed'
+done
+echo 'PASS: active objects, AWAIT, contention and live roots during collection'
+run "$runner" Compiler.Compile "$distribution/tests/ActiveObjectGCRunning.Mod"
+for attempt in 1 2 3; do
+    run timeout 30 "$runner" ActiveObjectGCRunning.Run
+    contains 'active object running GC passed'
+done
+echo 'PASS: active workers retain live roots during collection'
+
+# Exercise the experimental amd64 syscall ABI through the existing runtime.
+# This does not imply that the runner itself is independent of libc.
+run "$runner" Compiler.Compile -p=Unix64 "$distribution/source/LinuxAMD64Syscalls.Mod"
+cat > SyscallProbe.Mod <<'MODULE'
+MODULE SyscallProbe;
+IMPORT SYSTEM, LinuxAMD64Syscalls, Commands;
+PROCEDURE Run*(context: Commands.Context);
+VAR pid, fd, mapping: SIGNED64; data: ARRAY 2 OF CHAR; name: ARRAY 32 OF CHAR;
+BEGIN
+  pid := LinuxAMD64Syscalls.Call0(39); (* getpid *)
+  ASSERT(pid > 0);
+  ASSERT(LinuxAMD64Syscalls.Call3(3, -1, 0, 0) = -9); (* close: -EBADF *)
+  name := "syscall-data";
+  fd := LinuxAMD64Syscalls.Call6(257, -100, SYSTEM.VAL(SIGNED64, ADDRESS OF name), 0, 0, 0, 0); (* openat *)
+  ASSERT(fd >= 0);
+  ASSERT(LinuxAMD64Syscalls.Call3(0, fd, SYSTEM.VAL(SIGNED64, ADDRESS OF data), 1) = 1); (* read *)
+  ASSERT(data[0] = 'a');
+  (* mmap with a real fd and nonzero offset checks arguments four through six. *)
+  mapping := LinuxAMD64Syscalls.Call6(9, 0, 4096, 1, 2, fd, 4096);
+  ASSERT(mapping > 0);
+  SYSTEM.GET(mapping, data[0]); ASSERT(data[0] = 'b');
+  ASSERT(LinuxAMD64Syscalls.Call3(11, mapping, 4096, 0) = 0); (* munmap *)
+  ASSERT(LinuxAMD64Syscalls.Call3(3, fd, 0, 0) = 0);
+  context.out.String("raw syscalls passed"); context.out.Ln;
+END Run;
+END SyscallProbe.
+MODULE
+dd if=/dev/zero of=syscall-data bs=4096 count=2 2>/dev/null
+printf a | dd of=syscall-data bs=1 seek=0 conv=notrunc 2>/dev/null
+printf b | dd of=syscall-data bs=1 seek=4096 conv=notrunc 2>/dev/null
+run "$runner" Compiler.Compile SyscallProbe.Mod
+run "$runner" SyscallProbe.Run
+contains 'raw syscalls passed'
+echo 'PASS: experimental Linux amd64 syscall ABI, errors and six-argument mmap'
+
+# Build from source in a fresh target directory, without hosted runtime objects.
+mkdir -p "$tmp/static/kernel/amd64" "$tmp/static/source"
+cp "$distribution"/kernel/amd64/*.Mod "$distribution/kernel/amd64/build.Tool" "$tmp/static/kernel/amd64/"
+cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
+cd "$tmp/static/kernel/amd64"
+run "$runner" < build.Tool
+run env LC_ALL=C readelf -lW kernelhello
+contains 'LOAD'
+if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernelhello needs dynamic loading'; fi
+run ./kernelhello
+printf 'aoe on the Linux kernel\n' > expected
+cmp expected "$tmp/output" || fail 'bad standalone output'
+reject sh -c 'exec ./kernelhello >&-'
+cd "$tmp/work"
+echo 'PASS: static Linux amd64 startup, cross-module call and exit status'
+
+# Compile an unchanged polpo module in isolation, then import and execute it
+# from aoe. Keep it separate from aoe's own modified module of the same name.
+mkdir "$tmp/polpo-compat"
+cd "$tmp/polpo-compat"
+run "$runner" Compiler.Compile "$distribution/tests/polpo/regex.Mod"
+run "$runner" Compiler.Compile "$distribution/tests/polpo/RegexCompatibility.Mod"
+[ -f obj/amd64/regex.Obj ] && [ -f obj/amd64/regex.Sym ] || fail 'missing polpo compatibility module files'
+run "$runner" RegexCompatibility.Run
+contains 'polpo regex compatibility passed'
+cd "$tmp/work"
+echo 'PASS: compile and run an unchanged polpo module through aoe'
 
 cat > CommandProbe.Mod <<'MODULE'
 MODULE CommandProbe;
@@ -408,6 +490,19 @@ contains 'Link successful'
 [ -x bin/amd64/aoe ] || fail 'rebuilt runner is not executable'
 run ./bin/amd64/aoe System.Show rebuilt
 contains rebuilt
+# These aliases are provided by the rebuilt compiler, not the bootstrap runner.
+run ./bin/amd64/aoe Compiler.Compile "$distribution/tests/polpo/PolpoTypes.Mod"
+run ./bin/amd64/aoe Compiler.Compile "$distribution/tests/polpo/PolpoTypesTest.Mod"
+run ./bin/amd64/aoe PolpoTypesTest.Run
+contains 'polpo type aliases passed'
+run ./bin/amd64/aoe Compiler.Compile "$distribution/tests/LinuxRuntimeTypes.Mod"
+run ./bin/amd64/aoe LinuxRuntimeTypes.Run
+contains 'Linux runtime type layouts passed'
+# The fixture modules are not part of the distribution or determinism comparison.
+rm obj/amd64/PolpoTypes.Obj obj/amd64/PolpoTypes.Sym obj/amd64/PolpoTypesTest.Obj obj/amd64/PolpoTypesTest.Sym
+rm obj/amd64/LinuxRuntimeTypes.Obj obj/amd64/LinuxRuntimeTypes.Sym
+echo 'PASS: rebuilt compiler supports polpo fixed-width type aliases across modules'
+echo 'PASS: Linux amd64 runtime type layouts'
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
 mkdir "$tmp/generation1"
