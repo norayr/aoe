@@ -245,8 +245,13 @@ After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:
 ```
 
 This reads the `FoxOFB v8.` prefix, local string pool and `offers`/`requires`
-lists. The inspector stops at the end of the header. Success does not validate
-the sections, machine code or ABI. Its current limits are 2048 pool entries,
+lists. By default the inspector stops at the end of the header. With `--sections`
+it also streams section names, aliases and relocation targets with the recorded
+64-bit fingerprints. For example, inspect `KernelCopy.Obj` to see the generated
+reference to `KernelInstances.Activate`. The reader checks byte-addressed segment
+and patch bounds; it does not resolve symbols or establish machine-code or ABI
+compatibility. On malformed sections the command can print a prefix of the list
+before returning failure. Its header limits are 2048 pool entries,
 32 KiB of pool strings and 256 names per list. A `.Sym` also lists imports and
 is useful for compiling dependents. Neither list substitutes for resolving the
 actual section references and checking their fingerprints. For instance,

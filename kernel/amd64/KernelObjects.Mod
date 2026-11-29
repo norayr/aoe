@@ -1,7 +1,24 @@
 MODULE KernelObjects;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT H := KernelObjectHeaders, KernelIO, Args := KernelArguments;
+IMPORT H := KernelObjectHeaders, S := KernelObjectSections, KernelIO, Args := KernelArguments;
+
+PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): BOOLEAN;
+VAR text: ARRAY 1024 OF CHAR; hex: ARRAY 19 OF CHAR; i, digit: SIGNED32; res: SIGNED64;
+BEGIN
+	IF ~H.Format(h,name,text) THEN RETURN FALSE END;
+	hex[0] := '0'; hex[1] := 'x'; hex[18] := 0X;
+	FOR i := 17 TO 2 BY -1 DO
+		digit := SIGNED32(fp MOD 16); fp := LSH(fp,-4);
+		IF digit < 10 THEN hex[i] := CHR(ORD('0')+digit) ELSE hex[i] := CHR(ORD('a')+digit-10) END
+	END;
+	CASE kind OF
+	| S.Section: res := KernelIO.WriteAll(1,"section ",8)
+	| S.Alias: res := KernelIO.WriteAll(1,"alias ",6)
+	| S.Reference: res := KernelIO.WriteAll(1,"references ",11)
+	ELSE RETURN FALSE END;
+	RETURN (res = 0) & (KernelIO.WriteAll(1,hex,18) = 0) & (KernelIO.WriteAll(1," ",1) = 0) & (KernelIO.WriteLine(1,text) = 0)
+END Symbol;
 
 PROCEDURE Show(CONST header: H.Header; CONST names: H.Names; CONST label: ARRAY OF CHAR): BOOLEAN;
 VAR i: SIGNED32; text: ARRAY 1024 OF CHAR;
@@ -14,12 +31,14 @@ BEGIN
 END Show;
 
 PROCEDURE Inspect*(CONST args: Args.List): SIGNED64;
-VAR r: H.Reader; h: H.Header;
+VAR r: H.Reader; h: H.Header; sections: BOOLEAN;
 BEGIN
-	IF args.count # 0 THEN KernelIO.ErrorLine("usage: kernelcli KernelObjects.Inspect < module.Obj"); RETURN 2 END;
+	sections := (args.count = 1) & Args.Matches(Args.Item(args,0),"--sections");
+	IF (args.count # 0) & ~sections THEN KernelIO.ErrorLine("usage: kernelcli KernelObjects.Inspect [--sections] < module.Obj"); RETURN 2 END;
 	H.Open(r,0);
 	IF ~H.Read(r,h) THEN KernelIO.ErrorLine("cannot read binary FoxOFB v8 header (invalid, truncated or over limit)"); RETURN 1 END;
 	IF ~Show(h,h.offers,"offers ") OR ~Show(h,h.requires,"requires ") THEN RETURN 1 END;
+	IF sections & ~S.Read(r,h,Symbol) THEN KernelIO.ErrorLine("cannot inspect FoxOFB v8 sections"); RETURN 1 END;
 	RETURN 0
 END Inspect;
 

@@ -10,7 +10,7 @@ BEGIN
 	IF (name = 0) OR ((Args.count = 2) & Args.Matches(name, "--help")) THEN
 		IF (KernelIO.WriteLine(1, "usage: kernelcli KernelCopy.Run [file|-]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelWC.Run < input") # 0) OR
-			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Inspect < module.Obj") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Inspect [--sections] < module.Obj") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;

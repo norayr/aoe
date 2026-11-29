@@ -6,22 +6,22 @@ IMPORT KernelIO;
 (* Bounded, read-only subset of ObjectFile.PoolMap and ReadNameList. Size
    limits are inspector limits, not changes to the FoxOFB v8 format. *)
 CONST PoolBytes = 32768; PoolEntries = 2048; MaxNames = 256;
-TYPE Reader* = RECORD fd: SIGNED32; buf: ARRAY 4096 OF CHAR; pos, end: SIGNED32 END;
+TYPE Reader* = RECORD fd: SIGNED32; buf: ARRAY 4096 OF CHAR; pos, end: SIGNED32; eof-: BOOLEAN END;
 	Name* = ARRAY 8 OF SIGNED32;
 	Names* = RECORD count-: SIGNED32; entry-: ARRAY MaxNames OF Name END;
 	Header* = RECORD
 		offers-, requires-: Names;
-		pool: ARRAY PoolBytes OF CHAR; offset: ARRAY PoolEntries+1 OF SIGNED32; entries: SIGNED32
+		pool: ARRAY PoolBytes OF CHAR; offset: ARRAY PoolEntries+1 OF SIGNED32; entries-: SIGNED32
 	END;
 
 PROCEDURE Open*(VAR r: Reader; fd: SIGNED32);
-BEGIN r.fd := fd; r.pos := 0; r.end := 0 END Open;
+BEGIN r.fd := fd; r.pos := 0; r.end := 0; r.eof := FALSE END Open;
 
-PROCEDURE Byte(VAR r: Reader; VAR ch: CHAR): BOOLEAN;
+PROCEDURE Byte*(VAR r: Reader; VAR ch: CHAR): BOOLEAN;
 VAR n: SIGNED64;
 BEGIN
 	IF r.pos = r.end THEN
-		n := KernelIO.Read(r.fd,r.buf); IF n <= 0 THEN RETURN FALSE END;
+		n := KernelIO.Read(r.fd,r.buf); IF n <= 0 THEN r.eof := n = 0; RETURN FALSE END;
 		r.pos := 0; r.end := SIGNED32(n)
 	END;
 	ch := r.buf[r.pos]; INC(r.pos); RETURN TRUE
@@ -45,19 +45,23 @@ BEGIN
 	END
 END Number;
 
+PROCEDURE ReadName*(VAR r: Reader; entries: SIGNED32; VAR name: Name): BOOLEAN;
+VAR j, index: SIGNED32;
+BEGIN
+	FOR j := 0 TO LEN(name)-1 DO
+		IF ~Number(r,index) THEN RETURN FALSE END;
+		name[j] := index;
+		IF index = -1 THEN RETURN j > 0 END;
+		IF (index < 1) OR (index > entries) THEN RETURN FALSE END
+	END;
+	RETURN TRUE
+END ReadName;
+
 PROCEDURE List(VAR r: Reader; entries: SIGNED32; VAR names: Names): BOOLEAN;
-VAR i, j, index: SIGNED32;
+VAR i: SIGNED32;
 BEGIN
 	IF ~Number(r,names.count) OR (names.count < 0) OR (names.count > MaxNames) THEN RETURN FALSE END;
-	FOR i := 0 TO names.count-1 DO
-		j := 0; LOOP
-			IF ~Number(r,index) THEN RETURN FALSE END;
-			names.entry[i][j] := index;
-			IF (index = -1) & (j > 0) THEN EXIT END;
-			IF (index < 1) OR (index > entries) THEN RETURN FALSE END;
-			INC(j); IF j = 8 THEN EXIT END
-		END
-	END;
+	FOR i := 0 TO names.count-1 DO IF ~ReadName(r,entries,names.entry[i]) THEN RETURN FALSE END END;
 	RETURN TRUE
 END List;
 

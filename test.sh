@@ -216,6 +216,25 @@ cp "$tmp/static/kernel/amd64/obj/amd64/KernelStreamCopy.Obj" worker.Obj
 run ./kernelcli KernelObjects.Inspect < worker.Obj
 printf 'offers KernelStreamCopy\nrequires KernelIO\n' > expected-header
 cmp expected-header "$tmp/output" || fail 'freestanding object header import list'
+run ./kernelcli KernelObjects.Inspect --sections < "$tmp/static/kernel/amd64/obj/amd64/KernelCopy.Obj"
+grep -Eq '^references 0x[0-9a-f]{16} KernelInstances\.Activate$' "$tmp/output" || fail 'missing generated activation reference'
+run ./kernelcli KernelObjects.Inspect --sections < "$tmp/static/kernel/amd64/obj/amd64/KernelInstances.Obj"
+grep -Eq '^alias 0x[0-9a-f]{16} KernelInstances\.Activate$' "$tmp/output" || fail 'missing activation definition'
+# Two byte section, one sparse segment. Exercise signed 64-bit fingerprint
+# extrema and reject data extending beyond the declared size.
+printf 'FoxOFB v8.S\000\000\001\001\177\000\001\004\001\177' > prefix
+for fp in 8000000000000000 7fffffffffffffff; do
+    cp prefix section
+    if [ "$fp" = 8000000000000000 ]; then printf '\200\200\200\200\200\200\200\200\200\177' >> section
+    else printf '\377\377\377\377\377\377\377\377\377\000' >> section; fi
+    printf '\010\000\001\000\000\002\002\000xy\000' >> section
+    run ./kernelcli KernelObjects.Inspect --sections < section
+    contains "section 0x$fp S"
+done
+cp prefix section
+printf '\000\010\000\001\000\000\002\002\001xy\000' >> section
+reject ./kernelcli KernelObjects.Inspect --sections < section
+contains 'cannot inspect FoxOFB v8 sections'
 run ./kernelcli KernelObjects.Inspect < "$distribution/obj/amd64/FoxIntermediateBackend.Obj"
 contains 'offers FoxIntermediateBackend'; contains 'requires FoxSections'
 for bad in 'FoxOFB v7.' 'FoxOFT v8.' 'FoxOFB v8.unterminated' \
