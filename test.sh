@@ -260,7 +260,9 @@ BEGIN RETURN Measure.Value(41) END Run;
 END MeasureClient.
 MODULE
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple Measure.Mod
-run "$runner" Compiler.Compile -p=Unix64 --metaData=simple MeasureClient.Mod
+cp obj/amd64/Measure.Obj "$tmp/cli-only/untagged.Obj"
+run "$runner" Compiler.Compile -p=KernelAMD64 Measure.Mod
+run "$runner" Compiler.Compile -p=KernelAMD64 MeasureClient.Mod
 cp obj/amd64/*.Obj "$tmp/cli-only/"
 cd "$tmp/symbol-check/incompatible"
 sed 's/SIGNED32/SIGNED64/g' ../build/Measure.Mod > Measure.Mod
@@ -268,6 +270,15 @@ run "$runner" Compiler.Compile -p=Unix64 --metaData=simple Measure.Mod
 cp obj/amd64/Measure.Obj "$tmp/cli-only/other library.Obj"
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check MeasureClient.Obj Measure.Obj
+run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
+run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj
+reject ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj untagged.Obj
+contains 'missing kernel ABI marker'
+reject ./kernelcli KernelObjects.Check --kernel-abi "$distribution/obj/amd64/Shell.Obj"
+contains 'missing kernel ABI marker'
+LC_ALL=C sed 's/linux-amd64-v1/linux-amd64-v2/g' Measure.Obj > newer.Obj
+reject ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj newer.Obj
+contains 'incompatible kernel ABI marker'
 run ./kernelcli KernelObjects.Check Measure.Obj MeasureClient.Obj
 reject ./kernelcli KernelObjects.Check MeasureClient.Obj
 contains 'unresolved: Measure.Value'

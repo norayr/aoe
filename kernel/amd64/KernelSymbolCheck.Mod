@@ -8,6 +8,7 @@ CONST Separator = 1FX; Slots = 2048;
 TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 END;
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
+		strict, tagged: BOOLEAN;
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
 		PROCEDURE Find(CONST key: ARRAY OF CHAR): SIGNED32;
@@ -45,6 +46,13 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): BOOLEAN;
 		VAR key: ARRAY 1024 OF CHAR; slot: SIGNED32;
 		BEGIN
+			IF strict & (kind = S.Section) & (name[1] >= 0) & H.SegmentIs(h,name[1],"@KernelABI") THEN
+				IF tagged OR (h.offers.count # 1) OR (name[0] # h.offers.entry[0][0]) OR
+					(h.offers.entry[0][1] # -1) OR ~H.SegmentIs(h,name[2],"linux-amd64-v1") OR (name[3] # -1) THEN
+					KernelIO.ErrorLine("incompatible kernel ABI marker"); RETURN FALSE
+				END;
+				tagged := TRUE
+			END;
 			IF ~H.JoinName(h,name,Separator,key) THEN RETURN FALSE END;
 			slot := Find(key);
 			IF slot < 0 THEN KernelIO.ErrorLine("symbol table limit exceeded"); RETURN FALSE END;
@@ -74,16 +82,21 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	END Table;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
-VAR table: Table; r: H.Reader; h: H.Header; i, fd, closed: SIGNED64; ok: BOOLEAN;
+VAR table: Table; r: H.Reader; h: H.Header; first, i, fd, closed: SIGNED64; ok, strict: BOOLEAN;
 BEGIN
-	IF args.count = 0 THEN KernelIO.ErrorLine("usage: kernelcli KernelObjects.Check module.Obj [dependency.Obj ...]"); RETURN 2 END;
+	strict := Args.Matches(Args.Item(args,0),"--kernel-abi");
+	IF strict THEN first := 1 ELSE first := 0 END;
+	IF args.count = first THEN KernelIO.ErrorLine("usage: kernelcli KernelObjects.Check [--kernel-abi] module.Obj [dependency.Obj ...]"); RETURN 2 END;
 	NEW(table); IF table = NIL THEN KernelIO.ErrorLine("cannot allocate symbol table"); RETURN 1 END;
-	FOR i := 0 TO args.count-1 DO
+	table.strict := strict;
+	FOR i := first TO args.count-1 DO
 		REPEAT fd := Sys.Call6(257,-100,Args.Item(args,i),0,0,0,0) UNTIL fd # -4;
 		IF fd < 0 THEN KernelIO.ErrorLine("cannot open object file"); RETURN 1 END;
+		table.tagged := FALSE;
 		H.Open(r,SIGNED32(fd)); ok := H.Read(r,h) & S.Read(r,h,table.Symbol);
 		closed := Sys.Call3(3,fd,0,0);
-		IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("object check failed"); RETURN 1 END
+		IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("object check failed"); RETURN 1 END;
+		IF strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END
 	END;
 	IF ~table.Complete() THEN RETURN 1 END;
 	RETURN 0

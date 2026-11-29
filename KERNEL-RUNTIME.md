@@ -262,16 +262,23 @@ active object also needs compiler-generated runtime calls.
 references from **all** their sections against section and alias definitions:
 
 ```sh
-./kernelcli KernelObjects.Check obj/amd64/KernelIO.Obj obj/amd64/LinuxAMD64Syscalls.Obj
+./kernelcli KernelObjects.Check --kernel-abi obj/amd64/KernelIO.Obj obj/amd64/LinuxAMD64Syscalls.Obj
 ```
 
 Success is silent (status 0). File order does not matter. Names match by
 segment and a nonzero reference fingerprint must equal the definition's
 fingerprint; a zero reference checks the name only. Missing or duplicate
 definitions and incompatible references fail. The per-invocation table has
-2048 slots and 64 KiB of name storage. This checks the supplied symbol set,
-not CPU compatibility, declared import initialization order or relocatability
-at a particular address. It neither searches for dependencies nor runs them.
+2048 slots and 64 KiB of name storage.
+
+The `KernelAMD64` compiler profile selects Fox's AMD 64-bit backend, simple
+metadata and the kernel object/monitor convention. It adds an empty const
+section named `Module.@KernelABI.linux-amd64-v1` to the existing v8 format.
+The `--kernel-abi` check requires exactly one matching section in **each**
+single-module input. Untagged objects remain available for plain symbol
+inspection. The marker declares the compiler's target contract; it is not a
+signature or a verifier of machine code. Neither mode checks initialization
+order, applies relocations, searches for dependencies or runs modules.
 
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates

@@ -559,7 +559,7 @@ TYPE
 		profile-: BOOLEAN; 
 		noRuntimeChecks: BOOLEAN; 
 		simpleMetaData-: BOOLEAN; 
-		kernelMonitors: BOOLEAN; 
+		kernelMonitors, kernelABI: BOOLEAN; 
 		noAsserts: BOOLEAN; 
 		optimize-: BOOLEAN; 
 		cooperative-: BOOLEAN; 

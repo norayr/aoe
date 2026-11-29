@@ -92,6 +92,18 @@ BEGIN
 	RETURN List(r,h.entries,h.offers) & List(r,h.entries,h.requires)
 END Read;
 
+(* Compare a single pool entry without flattening a segmented symbol name. *)
+PROCEDURE SegmentIs*(CONST h: Header; index: SIGNED32; CONST value: ARRAY OF CHAR): BOOLEAN;
+VAR p, i: SIGNED32;
+BEGIN
+	IF (index < 1) OR (index > h.entries) THEN RETURN FALSE END;
+	p := h.offset[index]; i := 0;
+	WHILE (i < LEN(value)) & (h.pool[p+i] = value[i]) DO
+		IF value[i] = 0X THEN RETURN TRUE END; INC(i)
+	END;
+	RETURN FALSE
+END SegmentIs;
+
 PROCEDURE JoinName*(CONST h: Header; CONST name: Name; separator: CHAR; VAR text: ARRAY OF CHAR): BOOLEAN;
 VAR i, p, n, index: SIGNED32;
 BEGIN

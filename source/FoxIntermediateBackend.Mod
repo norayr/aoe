@@ -14234,7 +14234,7 @@ TYPE
 		profile-: BOOLEAN;
 		noRuntimeChecks: BOOLEAN;
 		simpleMetaData-: BOOLEAN;
-		kernelMonitors: BOOLEAN;
+		kernelMonitors, kernelABI: BOOLEAN;
 		noAsserts: BOOLEAN;
 		optimize-: BOOLEAN;
 		cooperative-: BOOLEAN;
@@ -14271,6 +14271,7 @@ TYPE
 			sections: Sections.SectionList;
 			exports: Sections.NameList;
 			name, platformName: SyntaxTree.IdentifierString;
+			abiName: Basic.SegmentedName; abiSection: IntermediateCode.Section;
 			meta: MetaDataGenerator;
 			crc: CRC.CRC32Stream;
 			import: SyntaxTree.Import;
@@ -14332,6 +14333,15 @@ TYPE
 
 			GetDescription(platformName);
 			module.SetPlatformName(platformName);
+			(* A zero-length, module-qualified section survives section merging
+			   and needs neither a loader stub nor a change to the v8 container. *)
+			IF kernelABI THEN
+				Global.GetModuleSegmentedName(x,abiName);
+				Basic.SuffixSegmentedName(abiName,Basic.MakeString("@KernelABI"));
+				Basic.SuffixSegmentedName(abiName,Basic.MakeString("linux-amd64-v1"));
+				abiSection := implementationEmitter.NewSection(module.allSections,Sections.ConstSection,abiName,NIL,FALSE);
+				abiSection.SetExported(TRUE)
+			END;
 
 			NEW(crc);
 			module.allSections.WriteRaw(crc);
@@ -14346,10 +14356,18 @@ TYPE
 		END SupportedImmediate;
 
 		PROCEDURE ProcessSyntaxTreeModule*(syntaxTreeModule: SyntaxTree.Module): Formats.GeneratedModule;
+		VAR family: SyntaxTree.IdentifierString;
 		BEGIN
 			IF kernelMonitors & (~simpleMetaData OR cooperative) THEN
 				Error(syntaxTreeModule.sourceName,Basic.invalidPosition,Streams.Invalid,"kernel monitors require non-cooperative simple metadata");
 				RETURN NIL
+			END;
+			IF kernelABI THEN
+				GetDescription(family);
+				IF ~kernelMonitors OR (family # "AMD") OR (system.addressSize # 64) OR
+					(system.platformCallingConvention # SyntaxTree.CCallingConvention) THEN
+					Error(syntaxTreeModule.sourceName,Basic.invalidPosition,Streams.Invalid,"kernel ABI marker requires the KernelAMD64 target"); RETURN NIL
+				END
 			END;
 			RETURN ProcessIntermediateCodeModule(GenerateIntermediate(syntaxTreeModule, SupportedInstruction, SupportedImmediate))
 		END ProcessSyntaxTreeModule;
@@ -14400,6 +14418,7 @@ TYPE
 			options.Add(0X,"noAsserts",Options.Flag);
 			options.Add(0X,"metaData",Options.String);
 			options.Add(0X,"kernelMonitors",Options.Flag);
+			options.Add(0X,"kernelABI",Options.Flag);
 			options.Add('o',"optimize", Options.Flag);
 			options.Add(0X,"preregisterStatic", Options.Flag);
 			options.Add(0X,"cellsAreObjects", Options.Flag);
@@ -14419,6 +14438,7 @@ TYPE
 			noAsserts := options.GetFlag("noAsserts");
 			cooperative := options.GetFlag("cooperative");
 			kernelMonitors := options.GetFlag("kernelMonitors");
+			kernelABI := options.GetFlag("kernelABI");
 			IF options.GetString("objectFile",string) & (string = "Minos") THEN
 				simpleMetaData := TRUE
 			END;

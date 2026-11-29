@@ -50,11 +50,15 @@ BEGIN
 END Fixup;
 
 PROCEDURE ReadOne(VAR r: H.Reader; CONST h: H.Header; visit: Visit): BOOLEAN;
-VAR x, size, aliases, fixups, i, length, offset, end: SIGNED64; ch: CHAR;
+VAR kind, fp, reloc, alignment, x, size, aliases, fixups, i, length, offset, end: SIGNED64;
+	name: H.Name; ch: CHAR;
 BEGIN
-	IF ~Between(r,0,6,x) OR ~Identifier(r,h,Section,visit) OR ~Between(r,8,8,x) OR
-		~Between(r,0,1,x) OR ~Between(r,0,MAX(SIGNED64),x) OR ~Between(r,0,1048576,aliases) OR
+	IF ~Between(r,0,6,kind) OR ~H.ReadName(r,h.entries,name) OR ~RawNum(r,fp) OR ~Between(r,8,8,x) OR
+		~Between(r,0,1,reloc) OR ~Between(r,0,MAX(SIGNED64),alignment) OR ~Between(r,0,1048576,aliases) OR
 		~Between(r,0,1048576,fixups) OR ~Between(r,0,MAX(SIGNED32),size) THEN RETURN FALSE END;
+	IF H.SegmentIs(h,name[1],"@KernelABI") & ((kind # 6) OR (reloc # 0) OR (size # 0) OR
+		(aliases # 0) OR (fixups # 0)) THEN RETURN FALSE END;
+	IF ~visit(Section,h,name,fp) THEN RETURN FALSE END;
 	FOR i := 1 TO aliases DO
 		IF ~Identifier(r,h,Alias,visit) OR ~Between(r,0,size,x) THEN RETURN FALSE END
 	END;
