@@ -5,6 +5,8 @@ IMPORT SYSTEM;
 
 VAR count-: SIGNED64; argv: ADDRESS;
 
+TYPE List* = RECORD count-: SIGNED64; items: ADDRESS END;
+
 (* Link this opening before the application entry. Linux places argc at
    the initial rsp, followed by argv pointers. Capture them before any call. *)
 PROCEDURE {OPENING} Capture;
@@ -24,5 +26,32 @@ BEGIN
 	SYSTEM.GET(argv + index*SIZEOF(ADDRESS), text);
 	RETURN text
 END At;
+
+(* A command receives only its operands. The strings and pointer array stay
+   on the original Linux stack; slicing does not allocate or modify argv. *)
+PROCEDURE Slice*(first: SIGNED64; VAR args: List);
+BEGIN
+	IF (first < 0) OR (first >= count) THEN args.count := 0; args.items := 0
+	ELSE args.count := count-first; args.items := argv + first*SIZEOF(ADDRESS) END
+END Slice;
+
+PROCEDURE Item*(CONST args: List; index: SIGNED64): ADDRESS;
+VAR text: ADDRESS;
+BEGIN
+	IF (index < 0) OR (index >= args.count) THEN RETURN 0 END;
+	SYSTEM.GET(args.items + index*SIZEOF(ADDRESS), text); RETURN text
+END Item;
+
+PROCEDURE Matches*(text: ADDRESS; CONST literal: ARRAY OF CHAR): BOOLEAN;
+VAR i: SIGNED64; ch: CHAR;
+BEGIN
+	IF text = 0 THEN RETURN FALSE END;
+	FOR i := 0 TO LEN(literal)-1 DO
+		SYSTEM.GET(text+i, ch);
+		IF ch # literal[i] THEN RETURN FALSE END;
+		IF ch = 0X THEN RETURN TRUE END
+	END;
+	RETURN FALSE
+END Matches;
 
 END KernelArguments.

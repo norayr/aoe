@@ -28,11 +28,17 @@ BEGIN
 	RETURN 0
 END WriteAll;
 
-PROCEDURE ErrorLine*(CONST message: ARRAY OF CHAR);
-VAR ignored: SIGNED64; lf: ARRAY 1 OF CHAR;
+PROCEDURE WriteLine*(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
+VAR res: SIGNED64; lf: ARRAY 1 OF CHAR; n: SIGNED64;
 BEGIN
-	ignored := WriteAll(2, message, LEN(message)-1);
-	lf[0] := 0AX; ignored := WriteAll(2, lf, 1)
+	n := 0; WHILE (n < LEN(message)) & (message[n] # 0X) DO INC(n) END;
+	res := WriteAll(fd, message, n); IF res # 0 THEN RETURN res END;
+	lf[0] := 0AX; RETURN WriteAll(fd, lf, 1)
+END WriteLine;
+
+PROCEDURE ErrorLine*(CONST message: ARRAY OF CHAR);
+VAR ignored: SIGNED64;
+BEGIN ignored := WriteLine(2, message)
 END ErrorLine;
 
 END KernelIO.

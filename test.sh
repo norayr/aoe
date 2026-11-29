@@ -199,6 +199,27 @@ contains 'kernelwc: input failed'
 [ ! -s counts ] || fail 'kernelwc reported counts on input failure'
 reject sh -c 'exec ./kernelwc >&-' < words
 echo 'PASS: standalone kernelwc, cross-buffer words, binary bytes and failed I/O'
+run "$runner" < "$distribution/kernel/amd64/cli.Tool"
+run env LC_ALL=C readelf -lW kernelcli
+if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernelcli needs dynamic loading'; fi
+run ./kernelcli --help
+contains 'KernelCopy.Run'; contains 'KernelWC.Run'
+# Run with only the CLI binary available: dispatch must not need the
+# standalone commands, a shell, a module directory, or a populated PATH.
+mkdir "$tmp/cli-only"
+cp kernelcli "$tmp/cli-only/"
+cd "$tmp/cli-only"
+run env PATH= ./kernelcli KernelCopy.Run "$tmp/static/kernel/amd64/input with spaces" < /dev/null
+cmp "$runner" "$tmp/output" || fail 'kernelcli lost filename operand boundaries'
+run env PATH= ./kernelcli KernelWC.Run < "$tmp/static/kernel/amd64/words"
+cmp "$tmp/static/kernel/amd64/expected" "$tmp/output" || fail 'kernelcli wc dispatch'
+reject ./kernelcli KernelCopy.Run missing-input
+contains 'cannot open input'
+if timeout 15 ./kernelcli KernelWC.RunX > counts 2> error; then fail 'kernelcli accepted command suffix'
+else [ "$?" -eq 2 ] || fail 'unexpected unknown-command status'; fi
+[ ! -s counts ] && grep -Fq 'unknown command' error || fail 'kernelcli unknown-command diagnostic'
+cd "$tmp/static/kernel/amd64"
+echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'

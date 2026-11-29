@@ -1,20 +1,13 @@
 MODULE KernelCopy;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, KernelIO, KernelStreamCopy, KernelInstances, Sys := LinuxAMD64Syscalls;
+IMPORT Args := KernelArguments, KernelIO, KernelStreamCopy, KernelInstances, Sys := LinuxAMD64Syscalls;
 
-PROCEDURE StdinOperand(name: ADDRESS): BOOLEAN;
-VAR ch: CHAR;
-BEGIN
-	SYSTEM.GET(name, ch); IF ch # '-' THEN RETURN FALSE END;
-	SYSTEM.GET(name+1, ch); RETURN ch = 0X
-END StdinOperand;
-
-PROCEDURE Run(): SIGNED64;
+PROCEDURE Run*(CONST args: Args.List): SIGNED64;
 VAR worker: KernelStreamCopy.Worker; name: ADDRESS; fd, res: SIGNED64; owned: BOOLEAN;
 BEGIN
-	IF Args.count > 2 THEN KernelIO.ErrorLine("usage: kernelcopy [file|-]"); RETURN 2 END;
-	name := Args.At(1); fd := 0; owned := (name # 0) & ~StdinOperand(name);
+	IF args.count > 1 THEN KernelIO.ErrorLine("usage: kernelcopy [file|-]"); RETURN 2 END;
+	name := Args.Item(args, 0); fd := 0; owned := (name # 0) & ~Args.Matches(name, "-");
 	IF owned THEN
 		REPEAT fd := Sys.Call6(257, -100, name, 0, 0, 0, 0) UNTIL fd # -4; (* openat, read-only *)
 		IF fd < 0 THEN KernelIO.ErrorLine("kernelcopy: cannot open input"); RETURN 1 END
@@ -29,8 +22,5 @@ BEGIN
 	IF res # 0 THEN KernelIO.ErrorLine("kernelcopy: copy failed"); RETURN 1 END;
 	RETURN 0
 END Run;
-
-PROCEDURE {OPENING} Start;
-BEGIN {UNCOOPERATIVE, UNCHECKED} Sys.ExitThread(Run()) END Start;
 
 END KernelCopy.

@@ -8,3 +8,5 @@
 /kernel/amd64/kernelcopy.log
 /kernel/amd64/kernelwc
 /kernel/amd64/kernelwc.log
+/kernel/amd64/kernelcli
+/kernel/amd64/kernelcli.log

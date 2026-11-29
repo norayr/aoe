@@ -208,6 +208,20 @@ Counts are written only after both stages succeed. From `kernel/amd64` after
 printf 'hello aoe\n' | ./kernelwc    # 1 2 10
 ```
 
+## Running commands from one executable
+
+From `kernel/amd64`, run `../../aoe < build.Tool` and `../../aoe < cli.Tool`.
+`kernelcli` links both command procedures into one static executable. Each
+invocation selects one by its exact module and procedure name, passes the
+remaining argv entries as operands, and returns the command's exit status.
+Only `kernelcli` is needed at runtime. With no arguments or `--help`, it lists
+the available commands. For example:
+
+```sh
+printf 'hello aoe\n' | ./kernelcli KernelWC.Run
+./kernelcli KernelCopy.Run 'input file' > output.bin
+```
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function

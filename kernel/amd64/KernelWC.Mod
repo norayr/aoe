@@ -2,7 +2,7 @@ MODULE KernelWC;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT Args := KernelArguments, P := KernelPipes, WC := KernelWordCount,
-	KernelIO, KernelInstances, Sys := LinuxAMD64Syscalls;
+	KernelIO, KernelInstances;
 
 PROCEDURE Report(counter: WC.Counter): SIGNED64;
 VAR buf: ARRAY 64 OF CHAR; pos: SIGNED32;
@@ -18,10 +18,10 @@ BEGIN
 	RETURN KernelIO.WriteAll(1, buf, pos+1)
 END Report;
 
-PROCEDURE Run(): SIGNED64;
+PROCEDURE Run*(CONST args: Args.List): SIGNED64;
 VAR pipe: P.Pipe; input: WC.Input; counter: WC.Counter; res: SIGNED64;
 BEGIN
-	IF Args.count > 1 THEN KernelIO.ErrorLine("usage: kernelwc < input"); RETURN 2 END;
+	IF args.count > 0 THEN KernelIO.ErrorLine("usage: kernelwc < input"); RETURN 2 END;
 	NEW(pipe); IF pipe = NIL THEN RETURN 1 END;
 	NEW(counter, pipe); IF counter = NIL THEN RETURN 1 END;
 	NEW(input, 0, pipe);
@@ -32,8 +32,5 @@ BEGIN
 	IF Report(counter) # 0 THEN RETURN 1 END;
 	RETURN 0
 END Run;
-
-PROCEDURE {OPENING} Start;
-BEGIN {UNCOOPERATIVE, UNCHECKED} Sys.ExitThread(Run()) END Start;
 
 END KernelWC.
