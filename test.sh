@@ -209,6 +209,22 @@ contains 'KernelCopy.Run'; contains 'KernelWC.Run'
 mkdir "$tmp/cli-only"
 cp kernelcli "$tmp/cli-only/"
 cd "$tmp/cli-only"
+# Inspect declared dependencies from the object alone. KernelStreamCopy.Sym
+# describes the source interface; generated monitor/activation hooks are
+# resolved separately via section fixups, not inferred from this list.
+cp "$tmp/static/kernel/amd64/obj/amd64/KernelStreamCopy.Obj" worker.Obj
+run ./kernelcli KernelObjects.Inspect < worker.Obj
+printf 'offers KernelStreamCopy\nrequires KernelIO\n' > expected-header
+cmp expected-header "$tmp/output" || fail 'freestanding object header import list'
+run ./kernelcli KernelObjects.Inspect < "$distribution/obj/amd64/FoxIntermediateBackend.Obj"
+contains 'offers FoxIntermediateBackend'; contains 'requires FoxSections'
+for bad in 'FoxOFB v7.' 'FoxOFT v8.' 'FoxOFB v8.unterminated' \
+    'FoxOFB v8.M\000\000\001\002\177\000' 'FoxOFB v8.M\000\000\001\201'; do
+    printf '%b' "$bad" > invalid-header
+    reject ./kernelcli KernelObjects.Inspect < invalid-header
+    contains 'cannot read binary FoxOFB v8 header'
+done
+echo 'PASS: freestanding FoxOFB v8 header inspection, binary-only and malformed inputs'
 run env PATH= ./kernelcli KernelCopy.Run "$tmp/static/kernel/amd64/input with spaces" < /dev/null
 cmp "$runner" "$tmp/output" || fail 'kernelcli lost filename operand boundaries'
 run env PATH= ./kernelcli KernelWC.Run < "$tmp/static/kernel/amd64/words"

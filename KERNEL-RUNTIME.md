@@ -211,7 +211,7 @@ printf 'hello aoe\n' | ./kernelwc    # 1 2 10
 ## Running commands from one executable
 
 From `kernel/amd64`, run `../../aoe < build.Tool` and `../../aoe < cli.Tool`.
-`kernelcli` links both command procedures into one static executable. Each
+`kernelcli` links its command procedures into one static executable. Each
 invocation selects one by its exact module and procedure name, passes the
 remaining argv entries as operands, and returns the command's exit status.
 Only `kernelcli` is needed at runtime. With no arguments or `--help`, it lists
@@ -235,6 +235,47 @@ one word. There are no escapes or substitutions. Unquoted `|`, `<`, `>`, `&`
 and `;` are rejected. Text is limited to 4095 bytes and 64 words, including
 the command name. Parse errors return status 2 before running the command.
 Direct argv invocation retains Linux argument boundaries without these limits.
+
+## Moving from static dispatch to loadable modules
+
+After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:
+
+```sh
+./kernelcli KernelObjects.Inspect < obj/amd64/KernelWC.Obj
+```
+
+This reads the `FoxOFB v8.` prefix, local string pool and `offers`/`requires`
+lists. The inspector stops at the end of the header. Success does not validate
+the sections, machine code or ABI. Its current limits are 2048 pool entries,
+32 KiB of pool strings and 256 names per list. A `.Sym` also lists imports and
+is useful for compiling dependents. Neither list substitutes for resolving the
+actual section references and checking their fingerprints. For instance,
+`KernelStreamCopy.Obj` declares `KernelIO` as its requirement, but building an
+active object also needs compiler-generated runtime calls.
+
+For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
+`Modules.Initialize` as the reference contracts. The hosted loader locates
+`@Module`, relies on heap layouts and roots, resolves exports and initializes
+imports. Freestanding `--metaData=simple` objects omit that full descriptor;
+sharing the v8 container does not make their runtimes interchangeable.
+
+1. Decode sections, aliases and fixups as data; validate their bounds before
+   allocating executable memory. Define how an object identifies its CPU and
+   runtime ABI before allowing execution. The v8 header lists neither.
+2. Expose a small static runtime export table. Load one trusted, separately
+   compiled command plus one dependency, resolve matching names/fingerprints,
+   finalize page permissions, initialize once, and call the command. No `.Sym`
+   or hosted loader should be present for that test.
+3. Bring up the services needed by more commands, including files, streams,
+   heap/root management and full module metadata. Keep the compiler and linker
+   loadable rather than requiring every tool in the initial image. Switch the
+   default `aoe` name only after the new runner can run the CLI suite and rebuild
+   itself; keep the working hosted bootstrap available as `aoe-libc` then.
+
+Target objects and runtime exports must match the target CPU. `qemu-x86_64
+./kernelcli KernelObjects.Inspect < obj/amd64/KernelWC.Obj` exercises today's
+amd64 image. Another CPU still needs its own Fox backend, syscall and startup
+code, thread ABI and executable layout, with its own `obj/<arch>/` directory.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared

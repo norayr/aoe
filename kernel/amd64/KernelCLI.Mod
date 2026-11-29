@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Line := KernelCommandLine, KernelCopy, KernelWC, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Args := KernelArguments, Line := KernelCommandLine, KernelCopy, KernelWC, KernelObjects, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Main(): SIGNED64;
 VAR name: ADDRESS; operands: Args.List; storage: Line.Storage;
@@ -10,6 +10,7 @@ BEGIN
 	IF (name = 0) OR ((Args.count = 2) & Args.Matches(name, "--help")) THEN
 		IF (KernelIO.WriteLine(1, "usage: kernelcli KernelCopy.Run [file|-]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelWC.Run < input") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Inspect < module.Obj") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;
@@ -20,6 +21,7 @@ BEGIN
 	ELSE Args.Slice(2, operands) END;
 	IF Args.Matches(name, "KernelCopy.Run") THEN RETURN KernelCopy.Run(operands)
 	ELSIF Args.Matches(name, "KernelWC.Run") THEN RETURN KernelWC.Run(operands)
+	ELSIF Args.Matches(name, "KernelObjects.Inspect") THEN RETURN KernelObjects.Inspect(operands)
 	ELSE KernelIO.ErrorLine("kernelcli: unknown command (see --help)"); RETURN 2 END
 END Main;
 
