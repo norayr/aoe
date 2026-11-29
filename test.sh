@@ -218,6 +218,19 @@ contains 'cannot open input'
 if timeout 15 ./kernelcli KernelWC.RunX > counts 2> error; then fail 'kernelcli accepted command suffix'
 else [ "$?" -eq 2 ] || fail 'unexpected unknown-command status'; fi
 [ ! -s counts ] && grep -Fq 'unknown command' error || fail 'kernelcli unknown-command diagnostic'
+printf 'quoted filename\n' > 'part a|b'
+run ./kernelcli -c 'KernelCopy.Run part" a|b"'
+cmp 'part a|b' "$tmp/output" || fail 'kernelcli quoted command text'
+run ./kernelcli -c 'KernelWC.Run' < "$tmp/static/kernel/amd64/words"
+cmp "$tmp/static/kernel/amd64/expected" "$tmp/output" || fail 'kernelcli -c stole command stdin'
+reject ./kernelcli -c "KernelCopy.Run ''" < /dev/null
+contains 'cannot open input'
+for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run | KernelWC.Run' '   ' \
+    "$(awk 'BEGIN { for (i=0;i<4096;i++) printf "x" }')"; do
+    if timeout 15 ./kernelcli -c "$bad" > counts 2> error; then fail 'kernelcli accepted invalid command text'
+    else [ "$?" -eq 2 ] || fail 'unexpected parse error status'; fi
+    [ ! -s counts ] && grep -Fq 'kernelcli:' error || fail 'kernelcli parse error diagnostic'
+done
 cd "$tmp/static/kernel/amd64"
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello

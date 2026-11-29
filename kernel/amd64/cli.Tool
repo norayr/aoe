@@ -1,6 +1,7 @@
 # Run after build.Tool in this directory: ../../aoe < cli.Tool
 Compiler.Compile -p=Unix64 --metaData=simple KernelArguments.Mod
 Compiler.Compile -p=Unix64 --metaData=simple KernelIO.Mod
+Compiler.Compile -p=Unix64 --metaData=simple KernelCommandLine.Mod
 Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors KernelStreamCopy.Mod
 Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors KernelCopy.Mod
 Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors KernelWordCount.Mod

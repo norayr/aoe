@@ -222,6 +222,20 @@ printf 'hello aoe\n' | ./kernelcli KernelWC.Run
 ./kernelcli KernelCopy.Run 'input file' > output.bin
 ```
 
+`-c` accepts one command as text while leaving stdin available to the command:
+
+```sh
+./kernelcli -c 'KernelCopy.Run "input file"' > output.bin
+printf 'hello aoe\n' | ./kernelcli -c 'KernelWC.Run'
+```
+
+Spaces and tabs separate words; single and double quotes preserve literal
+bytes, including empty operands. Adjacent quoted and unquoted fragments form
+one word. There are no escapes or substitutions. Unquoted `|`, `<`, `>`, `&`
+and `;` are rejected. Text is limited to 4095 bytes and 64 words, including
+the command name. Parse errors return status 2 before running the command.
+Direct argv invocation retains Linux argument boundaries without these limits.
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function

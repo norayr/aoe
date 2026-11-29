@@ -35,6 +35,17 @@ BEGIN
 	ELSE args.count := count-first; args.items := argv + first*SIZEOF(ADDRESS) END
 END Slice;
 
+(* Borrow caller-owned, NUL-terminated words for the duration of dispatch. *)
+PROCEDURE FromWords*(CONST words: ARRAY OF ADDRESS; count: SIGNED32; VAR args: List);
+BEGIN
+	ASSERT((count >= 0) & (count <= LEN(words)));
+	args.count := count;
+	IF count = 0 THEN args.items := 0 ELSE args.items := ADDRESS OF words[0] END
+END FromWords;
+
+PROCEDURE SkipFirst*(VAR args: List);
+BEGIN IF args.count > 0 THEN DEC(args.count); INC(args.items, SIZEOF(ADDRESS)) END END SkipFirst;
+
 PROCEDURE Item*(CONST args: List; index: SIGNED64): ADDRESS;
 VAR text: ADDRESS;
 BEGIN
