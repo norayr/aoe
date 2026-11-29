@@ -2,7 +2,7 @@ MODULE KernelSymbolCheck;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
-	I := KernelRawImages, Imports := KernelImports, KernelIO, Sys := LinuxAMD64Syscalls;
+	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
 	(* Fox public fingerprint for KernelPlugin.Run*(): SIGNED32. The example
@@ -13,6 +13,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged: BOOLEAN;
 		pluginSlot: SIGNED32; init: I.Initializer;
+		runImage: I.Image; (* only Run may bind resident symbols *)
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
 		PROCEDURE Find(CONST key: ARRAY OF CHAR): SIGNED32;
@@ -47,7 +48,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Error;
 
 		PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
-		VAR key: ARRAY 1024 OF CHAR; slot: SIGNED32;
+		VAR key: ARRAY 1024 OF CHAR; slot: SIGNED32; address: ADDRESS; offered: SIGNED64;
 		BEGIN
 			IF strict & (kind = S.Section) & (name[1] >= 0) & H.SegmentIs(h,name[1],"@KernelABI") THEN
 				IF tagged OR (h.offers.count # 1) OR (name[0] # h.offers.entry[0][0]) OR
@@ -59,6 +60,14 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			IF ~H.JoinName(h,name,Separator,key) THEN RETURN -1 END;
 			slot := Find(key);
 			IF slot < 0 THEN KernelIO.ErrorLine("symbol table limit exceeded"); RETURN -1 END;
+			IF (runImage # NIL) & Exports.Resident(h,name[0]) THEN
+				IF kind # S.Reference THEN Error(slot,"cannot redefine resident symbol: "); RETURN -1 END;
+				address := Exports.Lookup(h,name,offered);
+				IF address = 0 THEN Error(slot,"unknown runtime export: "); RETURN -1 END;
+				IF fp # offered THEN Error(slot,"runtime fingerprint mismatch: "); RETURN -1 END;
+				entries[slot].defined := TRUE; entries[slot].offered := offered;
+				runImage.Resident(slot,address); RETURN slot
+			END;
 			IF (kind = S.Section) & (h.offers.count = 1) & (name[0] = h.offers.entry[0][0]) & (name[1] >= 0) & (name[2] = -1) THEN
 				IF H.SegmentIs(h,name[1],"@Body") THEN init.body := slot
 				ELSIF H.SegmentIs(h,name[1],"@BodyStub") THEN init.stub := slot END
@@ -104,6 +113,7 @@ BEGIN
 	table.pluginSlot := -1;
 	discover := invoke & (args.count = 1);
 	IF invoke THEN
+		table.runImage := image;
 		path := 0; IF discover THEN path := Args.Item(args,0) END;
 		IF ~Imports.Init(q,path) THEN RETURN 1 END
 	END;

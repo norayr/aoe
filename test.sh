@@ -363,6 +363,59 @@ reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
 contains 'expected exported KernelPlugin.Run'
 cd "$tmp/cli-only"
 echo 'PASS: invoking a separately compiled kernel plugin and checking its entry signature'
+mkdir -p "$tmp/resident/obj/amd64" "$tmp/resident/run"
+cd "$tmp/resident"
+kernelobj="$tmp/static/kernel/amd64/obj/amd64"
+cp "$kernelobj/KernelIO.Sym" "$kernelobj/LinuxAMD64Syscalls.Sym" obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/hello/KernelPlugin.Mod"
+cp obj/amd64/KernelPlugin.Obj run/
+run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj
+printf 'Hello from a loaded module!\n' > expected
+cmp expected "$tmp/output" || fail 'plugin output through resident KernelIO'
+reject "$plugincli" KernelObjects.Check --kernel-abi run/KernelPlugin.Obj
+contains 'unresolved: KernelIO.WriteLine'
+reject "$plugincli" KernelObjects.Run run/KernelPlugin.Obj "$kernelobj/KernelIO.Obj"
+contains 'cannot replace resident module'
+# This dependency would print during initialization. Its valid reference must
+# not mask an incompatible reference to the same export in another module.
+cat > Probe.Mod <<'MODULE'
+MODULE Probe;
+IMPORT KernelIO;
+VAR status*: SIGNED64;
+BEGIN status := KernelIO.WriteLine(1,"probe initialized") END Probe.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 Probe.Mod
+cat > KernelIO.Mod <<'MODULE'
+MODULE KernelIO;
+PROCEDURE WriteLine*(fd: SIGNED64; CONST message: ARRAY OF CHAR): SIGNED64;
+BEGIN RETURN fd END WriteLine;
+END KernelIO.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelIO.Mod
+cat > KernelPlugin.Mod <<'MODULE'
+MODULE KernelPlugin;
+IMPORT Probe, KernelIO;
+PROCEDURE Run*(): SIGNED32;
+BEGIN RETURN SIGNED32(Probe.status + KernelIO.WriteLine(1,"wrong signature")) END Run;
+END KernelPlugin.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
+reject "$plugincli" KernelObjects.Run obj/amd64/Probe.Obj obj/amd64/KernelPlugin.Obj
+contains 'runtime fingerprint mismatch: KernelIO.WriteLine'
+if grep -Fq 'probe initialized' "$tmp/output"; then fail 'called initializer before validating runtime references'; fi
+cp "$kernelobj/KernelIO.Sym" obj/amd64/
+cat > KernelPlugin.Mod <<'MODULE'
+MODULE KernelPlugin;
+IMPORT KernelIO;
+PROCEDURE Run*(): SIGNED32;
+BEGIN KernelIO.ErrorLine("not exported"); RETURN 0 END Run;
+END KernelPlugin.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
+reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
+contains 'unknown runtime export: KernelIO.ErrorLine'
+echo 'PASS: calling resident KernelIO from a binary-only plugin and rejecting incompatible runtime imports'
+cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj
 reject ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj untagged.Obj

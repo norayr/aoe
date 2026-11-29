@@ -9,7 +9,7 @@ CONST Base* = 08048000H; Slots* = 2048; MaxBytes = 262144; Page = 4096;
 TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if absent *)
 	Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; addend: SIGNED64 END;
 	Block = RECORD kind, group, align, start, size, target: SIGNED32; initializer: BOOLEAN END;
-	Location = RECORD section, offset: SIGNED32 END;
+	Location = RECORD section, offset: SIGNED32; resident: ADDRESS END;
 	Image* = OBJECT
 	VAR data: ARRAY MaxBytes OF CHAR; location: ARRAY Slots OF Location;
 		blocks: ARRAY Slots OF Block; sections: SIGNED32;
@@ -30,6 +30,9 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		PROCEDURE Alias*(slot: SIGNED32; offset: SIGNED64);
 		BEGIN location[slot].section := sections-1; location[slot].offset := SIGNED32(offset) END Alias;
 
+		PROCEDURE Resident*(slot: SIGNED32; address: ADDRESS);
+		BEGIN location[slot].resident := address END Resident;
+
 		PROCEDURE Byte*(offset: SIGNED64; ch: CHAR);
 		BEGIN data[blocks[sections-1].start+offset] := ch END Byte;
 
@@ -48,7 +51,9 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		BEGIN
 			FOR i := 0 TO count-1 DO
 				slot := patches[i].slot; section := patches[i].section;
-				delta := base+blocks[location[slot].section].target+location[slot].offset; a := patches[i].addend;
+				delta := location[slot].resident;
+				IF delta = 0 THEN delta := base+blocks[location[slot].section].target+location[slot].offset END;
+				a := patches[i].addend;
 				IF patches[i].relative THEN DEC(delta, base+blocks[section].target+patches[i].at) END;
 				IF ((delta > 0) & (a > MAX(SIGNED64)-delta)) OR ((delta < 0) & (a < MIN(SIGNED64)-delta)) THEN RETURN FALSE END;
 				value := delta+a; width := patches[i].width;

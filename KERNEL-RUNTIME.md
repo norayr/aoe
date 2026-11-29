@@ -315,7 +315,7 @@ read once, including shared transitive imports, and its offered name must
 match the requested name. Only simple ASCII identifiers become filenames;
 `SYSTEM` is intrinsic. The discovery limit is 128 modules. For an explicit
 set of two or more paths, `Run` checks exactly the supplied files as before.
-Use explicit paths for runtime references absent from `requires`.
+Use explicit paths for nonresident references absent from `requires`.
 
 The loader resolves their
 symbols and checks the Fox fingerprint of `KernelPlugin.Run*(): SIGNED32`.
@@ -328,9 +328,30 @@ Module `BEGIN` bodies run once per invocation, after their imports, in
 declared import order. The loader checks the complete dependency graph for
 cycles and missing modules first. It calls the relocated `@Body` procedure;
 the static linker's `@BodyStub` fragment stays on read-only pages. Explicit
-lists must include all declared imports (except intrinsic `SYSTEM`). Startup
-and termination sections are unsupported. Runtime imports
-must resolve within the discovered or supplied set; there is no implicit hosted export table.
+lists must include all declared imports except intrinsic `SYSTEM` and resident
+modules. Startup and termination sections are unsupported.
+
+### Calling the runner's I/O from a plugin
+
+`KernelObjects.Run` treats `KernelIO` as already loaded. The first resident
+export is `KernelIO.WriteLine(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64`.
+The loader checks the exact Fox fingerprint on **each** reference before any
+module body runs. A name-only reference, another `KernelIO` symbol or an
+explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
+resolve only against their input files.
+
+From `kernel/amd64` after building the CLI, try the hello plugin in place of
+the arithmetic example (both implement `KernelPlugin.Run`):
+
+```sh
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/hello/KernelPlugin.Mod
+./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj
+# Hello from a loaded module!
+```
+
+Fox needs the kernel interfaces at compile time; at run time the hello plugin
+needs just `KernelPlugin.Obj` and `kernelcli`. Its call goes directly to the
+procedure linked into the runner.
 
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
@@ -338,14 +359,11 @@ For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 imports. Freestanding `--metaData=simple` objects omit that full descriptor;
 sharing the v8 container does not make their runtimes interchangeable.
 
-1. Decode sections, aliases and fixups as data; validate their bounds before
-   allocating executable memory. Define how an object identifies its CPU and
-   runtime ABI before allowing execution. The v8 header lists neither.
-2. Expose a small static runtime export table. Load one trusted, separately
-   compiled command plus one dependency, resolve matching names/fingerprints,
-   finalize page permissions, initialize once, and call the command. No `.Sym`
-   or hosted loader should be present for that test.
-3. Bring up the services needed by more commands, including files, streams,
+Next steps:
+
+1. Generalize the fixed `KernelPlugin.Run` entry into a typed command interface
+   that accepts operands from `kernelcli`.
+2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the
    default `aoe` name only after the new runner can run the CLI suite and rebuild

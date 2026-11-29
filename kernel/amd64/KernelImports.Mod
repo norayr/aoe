@@ -1,7 +1,7 @@
 MODULE KernelImports;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, H := KernelObjectHeaders, KernelIO;
+IMPORT SYSTEM, H := KernelObjectHeaders, Exports := KernelRuntimeExports, KernelIO;
 
 (* Worklist for one trusted directory. Traverse imports iteratively, so the
    loader needs one header buffer and one open object regardless of depth. *)
@@ -85,12 +85,14 @@ BEGIN
 	IF (expected >= 0) & ~H.SegmentIs(h,h.offers.entry[0][0],q.names[expected]) THEN
 		KernelIO.ErrorLine("object does not offer the requested module:"); KernelIO.ErrorLine(q.names[expected]); RETURN FALSE
 	END;
+	IF Exports.Resident(h,h.offers.entry[0][0]) THEN KernelIO.ErrorLine("cannot replace resident module:"); KernelIO.ErrorLine(name); RETURN FALSE END;
 	index := Intern(q,name); IF index < 0 THEN RETURN FALSE END;
 	IF q.loaded[index] THEN KernelIO.ErrorLine("duplicate module"); RETURN FALSE END;
 	q.loaded[index] := TRUE;
 	FOR i := 0 TO h.requires.count-1 DO
 		IF ~Identifier(h,h.requires.entry[i],name) THEN KernelIO.ErrorLine("invalid import name"); RETURN FALSE END;
-		IF ~H.SegmentIs(h,h.requires.entry[i][0],"SYSTEM") & ~H.SegmentIs(h,h.requires.entry[i][0],"system") THEN
+		IF ~H.SegmentIs(h,h.requires.entry[i][0],"SYSTEM") & ~H.SegmentIs(h,h.requires.entry[i][0],"system") &
+			~Exports.Resident(h,h.requires.entry[i][0]) THEN
 			j := Intern(q,name); IF j < 0 THEN RETURN FALSE END;
 			k := 0; WHILE (k < q.degree[index]) & (q.imports[index,k] # j) DO INC(k) END;
 			IF k = q.degree[index] THEN
