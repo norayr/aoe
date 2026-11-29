@@ -305,11 +305,19 @@ From `kernel/amd64`, after `../../aoe < build.Tool` and `../../aoe < cli.Tool`:
 ```sh
 ../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/Measure.Mod
 ../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/KernelPlugin.Mod
-./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj
+./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj
 echo $?   # 42, returned by the plugin
 ```
 
-`Run` takes explicit paths to **trusted native modules**. It resolves their
+Pass `Run` one **trusted native module** path to discover declared imports in
+the same directory. For this example it opens `Measure.Obj`. Each module is
+read once, including shared transitive imports, and its offered name must
+match the requested name. Only simple ASCII identifiers become filenames;
+`SYSTEM` is intrinsic. The discovery limit is 128 modules. For an explicit
+set of two or more paths, `Run` checks exactly the supplied files as before.
+Use explicit paths for runtime references absent from `requires`.
+
+The loader resolves their
 symbols and checks the Fox fingerprint of `KernelPlugin.Run*(): SIGNED32`.
 It reserves low virtual addresses for amd64 absolute32 relocations and patches
 for the actual base. Code, constants and mutable data occupy separate pages:
@@ -317,7 +325,7 @@ they become RX, R and RW respectively before the call. The status is returned
 to Linux after unmapping the image. The plugin shares the runner's process and
 must return synchronously with no live threads or references into the image.
 Startup, initializer and termination sections are rejected. Runtime imports
-must resolve within the supplied set; there is no implicit hosted export table.
+must resolve within the discovered or supplied set; there is no implicit hosted export table.
 
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates

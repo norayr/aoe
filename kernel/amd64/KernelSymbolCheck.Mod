@@ -2,7 +2,7 @@ MODULE KernelSymbolCheck;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
-	I := KernelRawImages, KernelIO, Sys := LinuxAMD64Syscalls;
+	I := KernelRawImages, Imports := KernelImports, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
 	(* Fox public fingerprint for KernelPlugin.Run*(): SIGNED32. The example
@@ -87,7 +87,8 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	END Table;
 
 PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN): SIGNED64;
-VAR table: Table; r: H.Reader; h: H.Header; first, i, fd, closed: SIGNED64; ok, strict: BOOLEAN; status: SIGNED32;
+VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed: SIGNED64;
+	ok, strict, discover: BOOLEAN; status: SIGNED32; q: Imports.Queue; path: ADDRESS;
 BEGIN
 	strict := Args.Matches(Args.Item(args,0),"--kernel-abi");
 	IF strict & (image = NIL) THEN first := 1 ELSE first := 0 END;
@@ -95,14 +96,25 @@ BEGIN
 	NEW(table); IF table = NIL THEN KernelIO.ErrorLine("cannot allocate symbol table"); RETURN 1 END;
 	table.strict := strict OR (image # NIL);
 	table.pluginSlot := -1;
-	FOR i := first TO args.count-1 DO
-		REPEAT fd := Sys.Call6(257,-100,Args.Item(args,i),0,0,0,0) UNTIL fd # -4;
-		IF fd < 0 THEN KernelIO.ErrorLine("cannot open object file"); RETURN 1 END;
+	discover := invoke & (args.count = 1);
+	IF discover & ~Imports.Init(q,Args.Item(args,0)) THEN RETURN 1 END;
+	i := first; files := args.count;
+	WHILE i < files DO
+		IF discover THEN path := Imports.Path(q,SIGNED32(i)) ELSE path := Args.Item(args,i) END;
+		IF path = 0 THEN KernelIO.ErrorLine("object path too long"); RETURN 1 END;
+		REPEAT fd := Sys.Call6(257,-100,path,0,0,0,0) UNTIL fd # -4;
+		IF fd < 0 THEN
+			IF discover THEN Imports.Missing(q,SIGNED32(i)) ELSE KernelIO.ErrorLine("cannot open object file") END;
+			RETURN 1
+		END;
 		table.tagged := FALSE;
-		H.Open(r,SIGNED32(fd)); ok := H.Read(r,h) & S.Read(r,h,table.Symbol,image);
+		H.Open(r,SIGNED32(fd)); ok := H.Read(r,h);
+		IF ok & discover THEN ok := Imports.Discover(q,SIGNED32(i),h); files := q.count END;
+		ok := ok & S.Read(r,h,table.Symbol,image);
 		closed := Sys.Call3(3,fd,0,0);
 		IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("object check failed"); RETURN 1 END;
-		IF table.strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END
+		IF table.strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END;
+		INC(i)
 	END;
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF invoke THEN

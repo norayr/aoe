@@ -2,6 +2,7 @@
 Compiler.Compile -p=KernelAMD64 KernelArguments.Mod
 Compiler.Compile -p=KernelAMD64 KernelIO.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectHeaders.Mod
+Compiler.Compile -p=KernelAMD64 KernelImports.Mod
 Compiler.Compile -p=KernelAMD64 KernelRawImages.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectSections.Mod
 Compiler.Compile -p=KernelAMD64 KernelSymbolCheck.Mod

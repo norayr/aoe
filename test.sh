@@ -304,8 +304,41 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/Ker
 plugincli="$tmp/cli-only/kernelcli"
 if timeout 15 "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj; then fail 'expected plugin status 42'
 else [ "$?" -eq 42 ] || fail 'wrong plugin result or failed dynamic call'; fi
-reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
-contains 'unresolved: Measure.Value'
+mkdir 'module dir'
+cp obj/amd64/KernelPlugin.Obj 'module dir/'
+reject "$plugincli" KernelObjects.Run 'module dir/KernelPlugin.Obj'
+contains 'cannot open imported module'; contains 'Measure'
+cp obj/amd64/KernelPlugin.Obj 'module dir/Measure.Obj'
+reject "$plugincli" KernelObjects.Run 'module dir/KernelPlugin.Obj'
+contains 'object does not offer the requested module'; contains 'Measure'
+# Both the entry and its direct dependency import Measure. Read it once,
+# and discover an additional transitive import not named by the entry.
+cat > Step.Mod <<'MODULE'
+MODULE Step;
+PROCEDURE Zero*(): SIGNED32;
+BEGIN RETURN 0 END Zero;
+END Step.
+MODULE
+cat > Helper.Mod <<'MODULE'
+MODULE Helper;
+IMPORT Measure, Step;
+PROCEDURE Compute*(): SIGNED32;
+BEGIN RETURN Measure.Value(Step.Zero()) END Compute;
+END Helper.
+MODULE
+cat > KernelPlugin.Mod <<'MODULE'
+MODULE KernelPlugin;
+IMPORT Measure, Helper;
+PROCEDURE Run*(): SIGNED32;
+BEGIN RETURN Measure.Value(40) + Helper.Compute() END Run;
+END KernelPlugin.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 Step.Mod
+run "$runner" Compiler.Compile -p=KernelAMD64 Helper.Mod
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
+cp obj/amd64/*.Obj 'module dir/'
+if timeout 15 "$plugincli" KernelObjects.Run 'module dir/KernelPlugin.Obj'; then fail 'expected discovered plugin status 42'
+else [ "$?" -eq 42 ] || fail 'transitive or repeated binary-only import failed'; fi
 reject "$plugincli" KernelObjects.Run obj/amd64/Measure.Obj
 contains 'expected exported KernelPlugin.Run'
 cat > KernelPlugin.Mod <<'MODULE'
