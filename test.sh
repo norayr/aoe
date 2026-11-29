@@ -166,6 +166,16 @@ run env LC_ALL=C readelf -lW kernelcopy
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernelcopy needs dynamic loading'; fi
 run sh -c 'cat "$1" | ./kernelcopy' sh "$runner"
 cmp "$runner" "$tmp/output" || fail 'kernelcopy binary transfer'
+cp "$runner" 'input with spaces'
+run ./kernelcopy 'input with spaces' < /dev/null
+cmp "$runner" "$tmp/output" || fail 'kernelcopy filename operand'
+run ./kernelcopy - < 'input with spaces'
+cmp "$runner" "$tmp/output" || fail 'kernelcopy explicit stdin'
+reject ./kernelcopy no-such-input
+contains 'cannot open input'
+if timeout 15 ./kernelcopy 'input with spaces' extra > "$tmp/output" 2> usage; then fail 'kernelcopy accepted extra argument'
+else [ "$?" -eq 2 ] || fail 'unexpected kernelcopy usage status'; fi
+[ ! -s "$tmp/output" ] && grep -Fq 'usage: kernelcopy' usage || fail 'kernelcopy usage diagnostic'
 run ./kernelcopy < /dev/null
 [ ! -s "$tmp/output" ] || fail 'kernelcopy emitted bytes on EOF'
 reject sh -c 'exec ./kernelcopy <&-'

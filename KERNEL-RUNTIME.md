@@ -170,9 +170,14 @@ cd kernel/amd64
 ../../aoe < build.Tool
 ../../aoe < copy.Tool
 printf 'hello from stdin\n' | ./kernelcopy
+./kernelcopy 'file with spaces' > copy.bin
 ```
 
-`kernelcopy` borrows standard input and output, starts a `KernelStreamCopy.Worker`
+`kernelcopy [file|-]` reads stdin by default or for `-`. A file operand is
+opened read-only and closed after the copy. `KernelArguments` captures argc
+and argv from the initial Linux amd64 stack; link its opening before the
+application opening. Arguments retain their original byte boundaries.
+`kernelcopy` starts a `KernelStreamCopy.Worker`
 and joins it before reporting success or failure. The worker copies binary
 data until EOF using a 4 KiB buffer. Linux pipes connect this standalone
 program to other executables; aoe's in-process shell pipelines use A2 streams.
