@@ -1,0 +1,38 @@
+MODULE KernelIO;
+(* SPDX-License-Identifier: GPL-3.0-only *)
+
+IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
+
+CONST Interrupted = -4;
+
+(* Blocking descriptors. Read returns the byte count, zero on EOF, or -errno. *)
+PROCEDURE Read*(fd: SIGNED32; VAR buffer: ARRAY OF CHAR): SIGNED64;
+VAR n: SIGNED64;
+BEGIN
+	IF LEN(buffer) = 0 THEN RETURN 0 END;
+	REPEAT n := Sys.Call3(0, fd, ADDRESS OF buffer[0], LEN(buffer)) UNTIL n # Interrupted;
+	RETURN n
+END Read;
+
+PROCEDURE WriteAll*(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
+VAR pos, n: SIGNED64;
+BEGIN
+	IF (count < 0) OR (count > LEN(buffer)) THEN RETURN -22 END;
+	pos := 0;
+	WHILE pos < count DO
+		REPEAT n := Sys.Call3(1, fd, ADDRESS OF buffer[pos], count-pos) UNTIL n # Interrupted;
+		IF n < 0 THEN RETURN n END;
+		IF n = 0 THEN RETURN -5 END;
+		INC(pos, n)
+	END;
+	RETURN 0
+END WriteAll;
+
+PROCEDURE ErrorLine*(CONST message: ARRAY OF CHAR);
+VAR ignored: SIGNED64; lf: ARRAY 1 OF CHAR;
+BEGIN
+	ignored := WriteAll(2, message, LEN(message)-1);
+	lf[0] := 0AX; ignored := WriteAll(2, lf, 1)
+END ErrorLine;
+
+END KernelIO.

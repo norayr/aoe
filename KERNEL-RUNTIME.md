@@ -197,6 +197,17 @@ buffered bytes before EOF. A stage that stops reading calls `CloseRead`, so a
 producer waiting for space wakes and receives `BrokenPipe` on a nonempty write.
 `tests/kernel/PipeProbe.Mod` shows both endpoint lifetimes.
 
+`kernelwc` uses this ring between two active objects: one reads stdin, and the
+other counts LF bytes, whitespace-separated words and total bytes. Whitespace
+is ASCII space and bytes 9 through 13; a word can span any number of reads.
+Counts are written only after both stages succeed. From `kernel/amd64` after
+`../../aoe < build.Tool`:
+
+```sh
+../../aoe < wc.Tool
+printf 'hello aoe\n' | ./kernelwc    # 1 2 10
+```
+
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared
 memory do not by themselves provide isolation or make Linux syscalls function
