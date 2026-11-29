@@ -6,10 +6,13 @@ IMPORT H := KernelObjectHeaders, S := KernelObjectSections, KernelSymbolCheck, K
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
 BEGIN RETURN KernelSymbolCheck.Check(args) END Check;
 
-PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): BOOLEAN;
+PROCEDURE Relocate*(CONST args: Args.List): SIGNED64;
+BEGIN RETURN KernelSymbolCheck.Relocate(args) END Relocate;
+
+PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
 VAR text: ARRAY 1024 OF CHAR; hex: ARRAY 19 OF CHAR; i, digit: SIGNED32; res: SIGNED64;
 BEGIN
-	IF ~H.Format(h,name,text) THEN RETURN FALSE END;
+	IF ~H.Format(h,name,text) THEN RETURN -1 END;
 	hex[0] := '0'; hex[1] := 'x'; hex[18] := 0X;
 	FOR i := 17 TO 2 BY -1 DO
 		digit := SIGNED32(fp MOD 16); fp := LSH(fp,-4);
@@ -19,8 +22,9 @@ BEGIN
 	| S.Section: res := KernelIO.WriteAll(1,"section ",8)
 	| S.Alias: res := KernelIO.WriteAll(1,"alias ",6)
 	| S.Reference: res := KernelIO.WriteAll(1,"references ",11)
-	ELSE RETURN FALSE END;
-	RETURN (res = 0) & (KernelIO.WriteAll(1,hex,18) = 0) & (KernelIO.WriteAll(1," ",1) = 0) & (KernelIO.WriteLine(1,text) = 0)
+	ELSE RETURN -1 END;
+	IF (res # 0) OR (KernelIO.WriteAll(1,hex,18) # 0) OR (KernelIO.WriteAll(1," ",1) # 0) OR (KernelIO.WriteLine(1,text) # 0) THEN RETURN -1 END;
+	RETURN 0
 END Symbol;
 
 PROCEDURE Show(CONST header: H.Header; CONST names: H.Names; CONST label: ARRAY OF CHAR): BOOLEAN;
@@ -41,7 +45,7 @@ BEGIN
 	H.Open(r,0);
 	IF ~H.Read(r,h) THEN KernelIO.ErrorLine("cannot read binary FoxOFB v8 header (invalid, truncated or over limit)"); RETURN 1 END;
 	IF ~Show(h,h.offers,"offers ") OR ~Show(h,h.requires,"requires ") THEN RETURN 1 END;
-	IF sections & ~S.Read(r,h,Symbol) THEN KernelIO.ErrorLine("cannot inspect FoxOFB v8 sections"); RETURN 1 END;
+	IF sections & ~S.Read(r,h,Symbol,NIL) THEN KernelIO.ErrorLine("cannot inspect FoxOFB v8 sections"); RETURN 1 END;
 	RETURN 0
 END Inspect;
 

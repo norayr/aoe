@@ -14,18 +14,22 @@ BEGIN
 	RETURN n
 END Read;
 
-PROCEDURE WriteAll*(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
+PROCEDURE WriteRange*(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; offset, count: SIGNED64): SIGNED64;
 VAR pos, n: SIGNED64;
 BEGIN
-	IF (count < 0) OR (count > LEN(buffer)) THEN RETURN -22 END;
+	IF (offset < 0) OR (offset > LEN(buffer)) OR (count < 0) OR (count > LEN(buffer)-offset) THEN RETURN -22 END;
 	pos := 0;
 	WHILE pos < count DO
-		REPEAT n := Sys.Call3(1, fd, ADDRESS OF buffer[pos], count-pos) UNTIL n # Interrupted;
+		REPEAT n := Sys.Call3(1, fd, ADDRESS OF buffer[offset+pos], count-pos) UNTIL n # Interrupted;
 		IF n < 0 THEN RETURN n END;
 		IF n = 0 THEN RETURN -5 END;
 		INC(pos, n)
 	END;
 	RETURN 0
+END WriteRange;
+
+PROCEDURE WriteAll*(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
+BEGIN RETURN WriteRange(fd,buffer,0,count)
 END WriteAll;
 
 PROCEDURE WriteLine*(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;

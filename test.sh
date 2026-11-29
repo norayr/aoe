@@ -248,8 +248,9 @@ mkdir -p "$tmp/symbol-check/build" "$tmp/symbol-check/incompatible"
 cd "$tmp/symbol-check/build"
 cat > Measure.Mod <<'MODULE'
 MODULE Measure;
+VAR previous: SIGNED32;
 PROCEDURE Value*(x: SIGNED32): SIGNED32;
-BEGIN RETURN x+1 END Value;
+BEGIN previous := x; RETURN previous+1 END Value;
 END Measure.
 MODULE
 cat > MeasureClient.Mod <<'MODULE'
@@ -264,12 +265,39 @@ cp obj/amd64/Measure.Obj "$tmp/cli-only/untagged.Obj"
 run "$runner" Compiler.Compile -p=KernelAMD64 Measure.Mod
 run "$runner" Compiler.Compile -p=KernelAMD64 MeasureClient.Mod
 cp obj/amd64/*.Obj "$tmp/cli-only/"
+# Independent oracle: data references in Measure and the call from the
+# separately compiled client must produce the same bytes as the raw linker.
+run "$runner" Linker.Link -p=Linux64 --useAll --path=obj/amd64/ --fileName=reference.bin Measure MeasureClient
 cd "$tmp/symbol-check/incompatible"
 sed 's/SIGNED32/SIGNED64/g' ../build/Measure.Mod > Measure.Mod
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple Measure.Mod
 cp obj/amd64/Measure.Obj "$tmp/cli-only/other library.Obj"
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check MeasureClient.Obj Measure.Obj
+run ./kernelcli KernelObjects.Relocate Measure.Obj MeasureClient.Obj
+[ -s "$tmp/output" ] || fail 'empty relocated image'
+cmp "$tmp/symbol-check/build/reference.bin" "$tmp/output" || fail 'relocated objects differ from raw linker'
+run ./kernelcli KernelObjects.Relocate MeasureClient.Obj Measure.Obj
+[ -s "$tmp/output" ] || fail 'empty forward-reference image'
+reject sh -c 'exec ./kernelcli KernelObjects.Relocate MeasureClient.Obj > partial.bin'
+contains 'unresolved: Measure.Value'
+[ ! -s partial.bin ] || fail 'partial image written on relocation failure'
+# A one-byte PC-relative self-reference (S = P). The signed addend must
+# fit the patch field; a zero-length ABI marker follows it in the layout.
+printf 'FoxOFB v8.S\000@KernelABI\000linux-amd64-v1\000\000\001\001\177\000' > tagged-header
+printf '\001\006\001\002\003\177\000\010\000\001\000\000\000\000' >> tagged-header
+printf '\001\004\001\177\000\010\000\001\000\001\001\001\177\000\001\000\001\000\010\001' >> tagged-header
+cp tagged-header rel8.Obj
+printf '\200\177\000\000' >> rel8.Obj
+run ./kernelcli KernelObjects.Relocate rel8.Obj
+printf '\200' > expected-rel8
+cmp expected-rel8 "$tmp/output" || fail 'negative rel8 boundary'
+cp tagged-header rel8.Obj
+printf '\200\001\000\000' >> rel8.Obj
+reject sh -c 'exec ./kernelcli KernelObjects.Relocate rel8.Obj > partial.bin'
+contains 'relocation out of range'
+[ ! -s partial.bin ] || fail 'overflowing relocation wrote bytes'
+echo 'PASS: applying kernel object relocations, raw linker parity and patch range checks'
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj
 reject ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj untagged.Obj

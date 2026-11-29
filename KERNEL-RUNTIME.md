@@ -280,6 +280,24 @@ inspection. The marker declares the compiler's target contract; it is not a
 signature or a verifier of machine code. Neither mode checks initialization
 order, applies relocations, searches for dependencies or runs modules.
 
+`KernelObjects.Relocate` goes one step further: it writes a raw, relocated
+image to stdout, after checking every input's kernel ABI and the complete
+symbol table. Example after building the runtime and `cli.Tool`:
+
+```sh
+./kernelcli KernelObjects.Relocate obj/amd64/LinuxAMD64Syscalls.Obj obj/amd64/KernelIO.Obj > io.bin
+```
+
+The diagnostic image uses the hosted raw linker's base (`08048000H`) and
+section priority order, with input order breaking ties. Pass dependencies
+first to compare it with a hosted `Linker.Link -p=Linux64 --useAll` build.
+Forward references are also supported. The current limits are 256 KiB of
+image including alignment, 2048 symbol slots and 4096 patch sites. Supported
+patches are unscaled, single little-endian fields (8, 16, 32 or 64 bits) at
+bit offset zero in relocatable byte-addressed sections. This produces data,
+not an ELF executable; it does not map the image, initialize modules or run
+their code.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
