@@ -1,14 +1,13 @@
 MODULE KernelRawImages;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT KernelIO;
+IMPORT SYSTEM, KernelIO, Sys := LinuxAMD64Syscalls;
 
-(* A bounded, non-executable flat image. Symbol slots come from the same
-   name/fingerprint table used to check all input objects. Deferred patches
-   allow forward references without reopening any input file. *)
-CONST Base* = 08048000H; Slots* = 2048; MaxBytes = 262144;
+(* Non-executable staging storage shared by the raw writer and plugin loader.
+   Deferred patches allow forward references without reopening any input. *)
+CONST Base* = 08048000H; Slots* = 2048; MaxBytes = 262144; Page = 4096;
 TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; addend: SIGNED64 END;
-	Block = RECORD group, align, start, size, target: SIGNED32 END;
+	Block = RECORD kind, group, align, start, size, target: SIGNED32 END;
 	Location = RECORD section, offset: SIGNED32 END;
 	Image* = OBJECT
 	VAR data: ARRAY MaxBytes OF CHAR; location: ARRAY Slots OF Location;
@@ -22,7 +21,7 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 			IF kind <= 2 THEN blocks[sections].group := SIGNED32(kind) (* entry, init, exit *)
 			ELSIF size = 0 THEN blocks[sections].group := 4
 			ELSE blocks[sections].group := 3 END;
-			blocks[sections].align := SIGNED32(align); blocks[sections].start := used; blocks[sections].size := SIGNED32(size);
+			blocks[sections].kind := SIGNED32(kind); blocks[sections].align := SIGNED32(align); blocks[sections].start := used; blocks[sections].size := SIGNED32(size);
 			location[slot].section := sections; location[slot].offset := 0; INC(sections); INC(used,SIGNED32(size));
 			RETURN TRUE
 		END Section;
@@ -43,23 +42,13 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 
 		(* AMD64 emits little-endian, unscaled byte-aligned patch fields.
 		   Compute S+A or S+A-P, checking representability before truncation. *)
-		PROCEDURE Write*(): BOOLEAN;
-		VAR i, j, width, group, pos, at, slot, section: SIGNED32; value, delta, a, limit: SIGNED64;
-			padding: ARRAY 4096 OF CHAR;
+		PROCEDURE Apply(base: SIGNED64): BOOLEAN;
+		VAR i, j, width, at, slot, section: SIGNED32; value, delta, a, limit: SIGNED64;
 		BEGIN
-			pos := 0;
-			FOR i := 0 TO LEN(padding)-1 DO padding[i] := 0X END;
-			FOR group := 0 TO 4 DO FOR i := 0 TO sections-1 DO
-				IF blocks[i].group = group THEN
-					IF blocks[i].align > 1 THEN INC(pos,(-pos) MOD blocks[i].align) END;
-					IF blocks[i].size > MaxBytes-pos THEN RETURN FALSE END;
-					blocks[i].target := pos; INC(pos,blocks[i].size)
-				END
-			END END;
 			FOR i := 0 TO count-1 DO
 				slot := patches[i].slot; section := patches[i].section;
-				delta := Base+blocks[location[slot].section].target+location[slot].offset; a := patches[i].addend;
-				IF patches[i].relative THEN DEC(delta, Base+blocks[section].target+patches[i].at) END;
+				delta := base+blocks[location[slot].section].target+location[slot].offset; a := patches[i].addend;
+				IF patches[i].relative THEN DEC(delta, base+blocks[section].target+patches[i].at) END;
 				IF ((delta > 0) & (a > MAX(SIGNED64)-delta)) OR ((delta < 0) & (a < MIN(SIGNED64)-delta)) THEN RETURN FALSE END;
 				value := delta+a; width := patches[i].width;
 				IF width < 64 THEN
@@ -72,6 +61,25 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 					data[at+j] := CHR(value MOD 256); value := LSH(value,-8)
 				END
 			END;
+			RETURN TRUE
+		END Apply;
+
+		PROCEDURE Place(i: SIGNED32; VAR pos: SIGNED32): BOOLEAN;
+		BEGIN
+			IF blocks[i].align > 1 THEN INC(pos,(-pos) MOD blocks[i].align) END;
+			IF blocks[i].size > MaxBytes-pos THEN RETURN FALSE END;
+			blocks[i].target := pos; INC(pos,blocks[i].size); RETURN TRUE
+		END Place;
+
+		PROCEDURE Write*(): BOOLEAN;
+		VAR i, group, pos: SIGNED32; padding: ARRAY Page OF CHAR;
+		BEGIN
+			pos := 0;
+			FOR i := 0 TO LEN(padding)-1 DO padding[i] := 0X END;
+			FOR group := 0 TO 4 DO FOR i := 0 TO sections-1 DO
+				IF (blocks[i].group = group) & ~Place(i,pos) THEN RETURN FALSE END
+			END END;
+			IF ~Apply(Base) THEN RETURN FALSE END;
 			pos := 0;
 			FOR group := 0 TO 4 DO FOR i := 0 TO sections-1 DO
 				IF blocks[i].group = group THEN
@@ -82,6 +90,46 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 			END END;
 			RETURN TRUE
 		END Write;
+
+		(* One synchronous, trusted call. No module initialization or background
+		   activity may be required. Reserve low addresses for Fox absolute32
+		   relocations; the kernel chooses the actual base without MAP_FIXED. *)
+		PROCEDURE Invoke*(slot: SIGNED32; VAR status: SIGNED32): BOOLEAN;
+		TYPE Run = PROCEDURE(): SIGNED32;
+		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
+			call: Run; ok: BOOLEAN;
+		BEGIN
+			entry := location[slot].section;
+			IF (blocks[entry].kind # 4) OR (location[slot].offset >= blocks[entry].size) THEN RETURN FALSE END;
+			pos := 0;
+			FOR i := 0 TO sections-1 DO
+				IF (blocks[i].kind < 4) OR ((blocks[i].align > 1) & (Page MOD blocks[i].align # 0)) THEN RETURN FALSE END
+			END;
+			(* ObjectFile kinds: 4 = code, 6 = const, 5 = data. *)
+			FOR kind := 0 TO 2 DO
+				FOR i := 0 TO sections-1 DO
+					IF ((kind = 0) & (blocks[i].kind = 4)) OR ((kind = 1) & (blocks[i].kind = 6)) OR
+						((kind = 2) & (blocks[i].kind = 5)) THEN IF ~Place(i,pos) THEN RETURN FALSE END END
+				END;
+				INC(pos,(-pos) MOD Page);
+				IF kind = 0 THEN codeEnd := pos ELSIF kind = 1 THEN constEnd := pos END
+			END;
+			base := Sys.Call6(9,0,pos,3,62H,-1,0); (* mmap RW, private anonymous, MAP_32BIT *)
+			IF base < 0 THEN RETURN FALSE END;
+			ok := Apply(base);
+			IF ok THEN
+				FOR i := 0 TO sections-1 DO
+					IF blocks[i].size > 0 THEN SYSTEM.MOVE(ADDRESS OF data[blocks[i].start],base+blocks[i].target,blocks[i].size) END
+				END;
+				ok := (constEnd = codeEnd) OR (Sys.Call3(10,base+codeEnd,constEnd-codeEnd,1) = 0);
+				ok := ok & (Sys.Call3(10,base,codeEnd,5) = 0); (* code is RX before invocation *)
+				IF ok THEN
+					call := SYSTEM.VAL(Run,base+blocks[entry].target+location[slot].offset);
+					status := call()
+				END
+			END;
+			RETURN (Sys.Call3(11,base,pos,0) = 0) & ok
+		END Invoke;
 	END Image;
 
 END KernelRawImages.

@@ -5,10 +5,14 @@ IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArgume
 	I := KernelRawImages, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
+	(* Fox public fingerprint for KernelPlugin.Run*(): SIGNED32. The example
+	   and incompatible-signature test exercise this versioned call contract. *)
+	PluginRun = 01B2E670038CD9D07H;
 TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 END;
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged: BOOLEAN;
+		pluginSlot: SIGNED32;
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
 		PROCEDURE Find(CONST key: ARRAY OF CHAR): SIGNED32;
@@ -55,6 +59,8 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			IF ~H.JoinName(h,name,Separator,key) THEN RETURN -1 END;
 			slot := Find(key);
 			IF slot < 0 THEN KernelIO.ErrorLine("symbol table limit exceeded"); RETURN -1 END;
+			IF (kind = S.Alias) & (fp = PluginRun) & (name[2] = -1) & H.SegmentIs(h,name[0],"KernelPlugin") &
+				H.SegmentIs(h,name[1],"Run") & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN pluginSlot := slot END;
 			IF kind = S.Reference THEN
 				IF fp # 0 THEN
 					IF (entries[slot].needed # 0) & (entries[slot].needed # fp) THEN Error(slot,"conflicting references: "); RETURN -1 END;
@@ -80,14 +86,15 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Complete;
 	END Table;
 
-PROCEDURE Process(CONST args: Args.List; image: I.Image): SIGNED64;
-VAR table: Table; r: H.Reader; h: H.Header; first, i, fd, closed: SIGNED64; ok, strict: BOOLEAN;
+PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN): SIGNED64;
+VAR table: Table; r: H.Reader; h: H.Header; first, i, fd, closed: SIGNED64; ok, strict: BOOLEAN; status: SIGNED32;
 BEGIN
 	strict := Args.Matches(Args.Item(args,0),"--kernel-abi");
 	IF strict & (image = NIL) THEN first := 1 ELSE first := 0 END;
 	IF args.count = first THEN KernelIO.ErrorLine("expected one or more object filenames"); RETURN 2 END;
 	NEW(table); IF table = NIL THEN KernelIO.ErrorLine("cannot allocate symbol table"); RETURN 1 END;
 	table.strict := strict OR (image # NIL);
+	table.pluginSlot := -1;
 	FOR i := first TO args.count-1 DO
 		REPEAT fd := Sys.Call6(257,-100,Args.Item(args,i),0,0,0,0) UNTIL fd # -4;
 		IF fd < 0 THEN KernelIO.ErrorLine("cannot open object file"); RETURN 1 END;
@@ -98,15 +105,24 @@ BEGIN
 		IF table.strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END
 	END;
 	IF ~table.Complete() THEN RETURN 1 END;
+	IF invoke THEN
+		IF table.pluginSlot < 0 THEN KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32"); RETURN 1 END;
+		IF ~image.Invoke(table.pluginSlot,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+		RETURN status
+	END;
 	IF (image # NIL) & ~image.Write() THEN KernelIO.ErrorLine("relocation out of range or image write failed"); RETURN 1 END;
 	RETURN 0
 END Process;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
-BEGIN RETURN Process(args,NIL) END Check;
+BEGIN RETURN Process(args,NIL,FALSE) END Check;
 
 PROCEDURE Relocate*(CONST args: Args.List): SIGNED64;
 VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image) END Relocate;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,FALSE) END Relocate;
+
+PROCEDURE Run*(CONST args: Args.List): SIGNED64;
+VAR image: I.Image;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,TRUE) END Run;
 
 END KernelSymbolCheck.

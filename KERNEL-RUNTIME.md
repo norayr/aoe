@@ -298,6 +298,27 @@ bit offset zero in relocatable byte-addressed sections. This produces data,
 not an ELF executable; it does not map the image, initialize modules or run
 their code.
 
+### Calling the first dynamically loaded procedure
+
+From `kernel/amd64`, after `../../aoe < build.Tool` and `../../aoe < cli.Tool`:
+
+```sh
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/Measure.Mod
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/KernelPlugin.Mod
+./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj
+echo $?   # 42, returned by the plugin
+```
+
+`Run` takes explicit paths to **trusted native modules**. It resolves their
+symbols and checks the Fox fingerprint of `KernelPlugin.Run*(): SIGNED32`.
+It reserves low virtual addresses for amd64 absolute32 relocations and patches
+for the actual base. Code, constants and mutable data occupy separate pages:
+they become RX, R and RW respectively before the call. The status is returned
+to Linux after unmapping the image. The plugin shares the runner's process and
+must return synchronously with no live threads or references into the image.
+Startup, initializer and termination sections are rejected. Runtime imports
+must resolve within the supplied set; there is no implicit hosted export table.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes

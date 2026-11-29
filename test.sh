@@ -298,6 +298,27 @@ reject sh -c 'exec ./kernelcli KernelObjects.Relocate rel8.Obj > partial.bin'
 contains 'relocation out of range'
 [ ! -s partial.bin ] || fail 'overflowing relocation wrote bytes'
 echo 'PASS: applying kernel object relocations, raw linker parity and patch range checks'
+mkdir "$tmp/plugin"; cd "$tmp/plugin"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/Measure.Mod"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/KernelPlugin.Mod"
+plugincli="$tmp/cli-only/kernelcli"
+if timeout 15 "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj; then fail 'expected plugin status 42'
+else [ "$?" -eq 42 ] || fail 'wrong plugin result or failed dynamic call'; fi
+reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
+contains 'unresolved: Measure.Value'
+reject "$plugincli" KernelObjects.Run obj/amd64/Measure.Obj
+contains 'expected exported KernelPlugin.Run'
+cat > KernelPlugin.Mod <<'MODULE'
+MODULE KernelPlugin;
+PROCEDURE Run*(argument: SIGNED32): SIGNED32;
+BEGIN RETURN argument END Run;
+END KernelPlugin.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
+reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
+contains 'expected exported KernelPlugin.Run'
+cd "$tmp/cli-only"
+echo 'PASS: invoking a separately compiled kernel plugin and checking its entry signature'
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj
 reject ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj untagged.Obj
