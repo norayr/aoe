@@ -6,8 +6,9 @@ IMPORT SYSTEM, KernelIO, Sys := LinuxAMD64Syscalls;
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
 CONST Base* = 08048000H; Slots* = 2048; MaxBytes = 262144; Page = 4096;
-TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; addend: SIGNED64 END;
-	Block = RECORD kind, group, align, start, size, target: SIGNED32 END;
+TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if absent *)
+	Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; addend: SIGNED64 END;
+	Block = RECORD kind, group, align, start, size, target: SIGNED32; initializer: BOOLEAN END;
 	Location = RECORD section, offset: SIGNED32 END;
 	Image* = OBJECT
 	VAR data: ARRAY MaxBytes OF CHAR; location: ARRAY Slots OF Location;
@@ -91,24 +92,34 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 			RETURN TRUE
 		END Write;
 
-		(* One synchronous, trusted call. No module initialization or background
-		   activity may be required. Reserve low addresses for Fox absolute32
+		(* One synchronous, trusted call. Reserve low addresses for Fox absolute32
 		   relocations; the kernel chooses the actual base without MAP_FIXED. *)
-		PROCEDURE Invoke*(slot: SIGNED32; VAR status: SIGNED32): BOOLEAN;
-		TYPE Run = PROCEDURE(): SIGNED32;
+		PROCEDURE Invoke*(slot: SIGNED32; CONST plan: ARRAY OF Initializer; modules: SIGNED32; VAR status: SIGNED32): BOOLEAN;
+		TYPE Run = PROCEDURE(): SIGNED32; Init = PROCEDURE;
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
-			call: Run; ok: BOOLEAN;
+			call: Run; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
 		BEGIN
 			entry := location[slot].section;
 			IF (blocks[entry].kind # 4) OR (location[slot].offset >= blocks[entry].size) THEN RETURN FALSE END;
+			(* A static @BodyStub is a fall-through fragment, not a procedure.
+			   Validate each pair now; call only its ordinary @Body procedure. *)
+			FOR i := 0 TO modules-1 DO
+				IF (plan[i].body < 0) # (plan[i].stub < 0) THEN RETURN FALSE END;
+				IF plan[i].body >= 0 THEN
+					body := location[plan[i].body].section; stub := location[plan[i].stub].section;
+					IF (blocks[body].kind # 3) OR (blocks[stub].kind # 1) OR (blocks[body].size = 0) THEN RETURN FALSE END;
+					blocks[body].initializer := TRUE; blocks[stub].initializer := TRUE
+				END
+			END;
 			pos := 0;
 			FOR i := 0 TO sections-1 DO
-				IF (blocks[i].kind < 4) OR ((blocks[i].align > 1) & (Page MOD blocks[i].align # 0)) THEN RETURN FALSE END
+				IF ((blocks[i].kind < 4) & ~blocks[i].initializer) OR ((blocks[i].align > 1) & (Page MOD blocks[i].align # 0)) THEN RETURN FALSE END
 			END;
 			(* ObjectFile kinds: 4 = code, 6 = const, 5 = data. *)
 			FOR kind := 0 TO 2 DO
 				FOR i := 0 TO sections-1 DO
-					IF ((kind = 0) & (blocks[i].kind = 4)) OR ((kind = 1) & (blocks[i].kind = 6)) OR
+					IF ((kind = 0) & ((blocks[i].kind = 4) OR (blocks[i].kind = 3))) OR
+						((kind = 1) & ((blocks[i].kind = 6) OR (blocks[i].kind = 1))) OR
 						((kind = 2) & (blocks[i].kind = 5)) THEN IF ~Place(i,pos) THEN RETURN FALSE END END
 				END;
 				INC(pos,(-pos) MOD Page);
@@ -124,6 +135,11 @@ TYPE Patch = RECORD slot, section, at, width: SIGNED32; relative: BOOLEAN; adden
 				ok := (constEnd = codeEnd) OR (Sys.Call3(10,base+codeEnd,constEnd-codeEnd,1) = 0);
 				ok := ok & (Sys.Call3(10,base,codeEnd,5) = 0); (* code is RX before invocation *)
 				IF ok THEN
+					FOR i := 0 TO modules-1 DO
+						IF plan[i].body >= 0 THEN
+							init := SYSTEM.VAL(Init,base+blocks[location[plan[i].body].section].target); init()
+						END
+					END;
 					call := SYSTEM.VAL(Run,base+blocks[entry].target+location[slot].offset);
 					status := call()
 				END

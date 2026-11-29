@@ -324,7 +324,12 @@ for the actual base. Code, constants and mutable data occupy separate pages:
 they become RX, R and RW respectively before the call. The status is returned
 to Linux after unmapping the image. The plugin shares the runner's process and
 must return synchronously with no live threads or references into the image.
-Startup, initializer and termination sections are rejected. Runtime imports
+Module `BEGIN` bodies run once per invocation, after their imports, in
+declared import order. The loader checks the complete dependency graph for
+cycles and missing modules first. It calls the relocated `@Body` procedure;
+the static linker's `@BodyStub` fragment stays on read-only pages. Explicit
+lists must include all declared imports (except intrinsic `SYSTEM`). Startup
+and termination sections are unsupported. Runtime imports
 must resolve within the discovered or supplied set; there is no implicit hosted export table.
 
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and

@@ -12,7 +12,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged: BOOLEAN;
-		pluginSlot: SIGNED32;
+		pluginSlot: SIGNED32; init: I.Initializer;
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
 		PROCEDURE Find(CONST key: ARRAY OF CHAR): SIGNED32;
@@ -59,6 +59,10 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			IF ~H.JoinName(h,name,Separator,key) THEN RETURN -1 END;
 			slot := Find(key);
 			IF slot < 0 THEN KernelIO.ErrorLine("symbol table limit exceeded"); RETURN -1 END;
+			IF (kind = S.Section) & (h.offers.count = 1) & (name[0] = h.offers.entry[0][0]) & (name[1] >= 0) & (name[2] = -1) THEN
+				IF H.SegmentIs(h,name[1],"@Body") THEN init.body := slot
+				ELSIF H.SegmentIs(h,name[1],"@BodyStub") THEN init.stub := slot END
+			END;
 			IF (kind = S.Alias) & (fp = PluginRun) & (name[2] = -1) & H.SegmentIs(h,name[0],"KernelPlugin") &
 				H.SegmentIs(h,name[1],"Run") & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN pluginSlot := slot END;
 			IF kind = S.Reference THEN
@@ -89,6 +93,8 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN): SIGNED64;
 VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed: SIGNED64;
 	ok, strict, discover: BOOLEAN; status: SIGNED32; q: Imports.Queue; path: ADDRESS;
+	index, expected, n: SIGNED32; order: Imports.Order;
+	initializers, sorted: ARRAY Imports.MaxModules OF I.Initializer;
 BEGIN
 	strict := Args.Matches(Args.Item(args,0),"--kernel-abi");
 	IF strict & (image = NIL) THEN first := 1 ELSE first := 0 END;
@@ -97,7 +103,10 @@ BEGIN
 	table.strict := strict OR (image # NIL);
 	table.pluginSlot := -1;
 	discover := invoke & (args.count = 1);
-	IF discover & ~Imports.Init(q,Args.Item(args,0)) THEN RETURN 1 END;
+	IF invoke THEN
+		path := 0; IF discover THEN path := Args.Item(args,0) END;
+		IF ~Imports.Init(q,path) THEN RETURN 1 END
+	END;
 	i := first; files := args.count;
 	WHILE i < files DO
 		IF discover THEN path := Imports.Path(q,SIGNED32(i)) ELSE path := Args.Item(args,i) END;
@@ -107,19 +116,25 @@ BEGIN
 			IF discover THEN Imports.Missing(q,SIGNED32(i)) ELSE KernelIO.ErrorLine("cannot open object file") END;
 			RETURN 1
 		END;
-		table.tagged := FALSE;
+		table.tagged := FALSE; table.init.body := -1; table.init.stub := -1;
 		H.Open(r,SIGNED32(fd)); ok := H.Read(r,h);
-		IF ok & discover THEN ok := Imports.Discover(q,SIGNED32(i),h); files := q.count END;
+		IF ok & invoke THEN
+			expected := -1; IF discover THEN expected := SIGNED32(i) END;
+			ok := Imports.Record(q,expected,h,index); IF discover THEN files := q.count END
+		END;
 		ok := ok & S.Read(r,h,table.Symbol,image);
 		closed := Sys.Call3(3,fd,0,0);
 		IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("object check failed"); RETURN 1 END;
 		IF table.strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END;
+		IF invoke THEN initializers[index] := table.init END;
 		INC(i)
 	END;
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF invoke THEN
 		IF table.pluginSlot < 0 THEN KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32"); RETURN 1 END;
-		IF ~image.Invoke(table.pluginSlot,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
+		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
+		IF ~image.Invoke(table.pluginSlot,sorted,q.count,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
 		RETURN status
 	END;
 	IF (image # NIL) & ~image.Write() THEN KernelIO.ErrorLine("relocation out of range or image write failed"); RETURN 1 END;

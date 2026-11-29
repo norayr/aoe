@@ -1,8 +1,8 @@
 MODULE Measure;
 (* SPDX-License-Identifier: GPL-3.0-only *)
-VAR previous: SIGNED32;
+VAR step: SIGNED32;
 
 PROCEDURE Value*(x: SIGNED32): SIGNED32;
-BEGIN previous := x; RETURN previous+1 END Value;
+BEGIN RETURN x+step END Value;
 
-END Measure.
+BEGIN INC(step) END Measure.

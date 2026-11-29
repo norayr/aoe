@@ -315,23 +315,27 @@ contains 'object does not offer the requested module'; contains 'Measure'
 # and discover an additional transitive import not named by the entry.
 cat > Step.Mod <<'MODULE'
 MODULE Step;
-PROCEDURE Zero*(): SIGNED32;
-BEGIN RETURN 0 END Zero;
-END Step.
+IMPORT Measure;
+VAR base: SIGNED32;
+PROCEDURE Base*(): SIGNED32;
+BEGIN RETURN base END Base;
+BEGIN base := Measure.Value(20) END Step.
 MODULE
 cat > Helper.Mod <<'MODULE'
 MODULE Helper;
 IMPORT Measure, Step;
+VAR cached: SIGNED32;
 PROCEDURE Compute*(): SIGNED32;
-BEGIN RETURN Measure.Value(Step.Zero()) END Compute;
-END Helper.
+BEGIN RETURN cached END Compute;
+BEGIN cached := Measure.Value(Step.Base()) END Helper.
 MODULE
 cat > KernelPlugin.Mod <<'MODULE'
 MODULE KernelPlugin;
 IMPORT Measure, Helper;
+VAR result: SIGNED32;
 PROCEDURE Run*(): SIGNED32;
-BEGIN RETURN Measure.Value(40) + Helper.Compute() END Run;
-END KernelPlugin.
+BEGIN RETURN result END Run;
+BEGIN result := Measure.Value(19) + Helper.Compute() END KernelPlugin.
 MODULE
 run "$runner" Compiler.Compile -p=KernelAMD64 Step.Mod
 run "$runner" Compiler.Compile -p=KernelAMD64 Helper.Mod
@@ -339,6 +343,13 @@ run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
 cp obj/amd64/*.Obj 'module dir/'
 if timeout 15 "$plugincli" KernelObjects.Run 'module dir/KernelPlugin.Obj'; then fail 'expected discovered plugin status 42'
 else [ "$?" -eq 42 ] || fail 'transitive or repeated binary-only import failed'; fi
+if timeout 15 "$plugincli" KernelObjects.Run obj/amd64/Step.Obj obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj obj/amd64/Helper.Obj; then fail 'expected explicit plugin status 42'
+else [ "$?" -eq 42 ] || fail 'dependency-first initialization of explicit object list failed'; fi
+# A tagged empty module with a self import. Even an extra explicit module
+# is checked for cycles before any body is called.
+printf 'FoxOFB v8.Loop\000@KernelABI\000linux-amd64-v1\000\000\001\001\177\001\001\177\001\006\001\002\003\177\000\010\000\001\000\000\000\000' > Loop.Obj
+reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj obj/amd64/Measure.Obj obj/amd64/Step.Obj obj/amd64/Helper.Obj Loop.Obj
+contains 'cyclic module imports'
 reject "$plugincli" KernelObjects.Run obj/amd64/Measure.Obj
 contains 'expected exported KernelPlugin.Run'
 cat > KernelPlugin.Mod <<'MODULE'
