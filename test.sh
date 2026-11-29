@@ -244,6 +244,40 @@ for bad in 'FoxOFB v7.' 'FoxOFT v8.' 'FoxOFB v8.unterminated' \
     contains 'cannot read binary FoxOFB v8 header'
 done
 echo 'PASS: freestanding FoxOFB v8 header inspection, binary-only and malformed inputs'
+mkdir -p "$tmp/symbol-check/build" "$tmp/symbol-check/incompatible"
+cd "$tmp/symbol-check/build"
+cat > Measure.Mod <<'MODULE'
+MODULE Measure;
+PROCEDURE Value*(x: SIGNED32): SIGNED32;
+BEGIN RETURN x+1 END Value;
+END Measure.
+MODULE
+cat > MeasureClient.Mod <<'MODULE'
+MODULE MeasureClient;
+IMPORT Measure;
+PROCEDURE Run*(): SIGNED32;
+BEGIN RETURN Measure.Value(41) END Run;
+END MeasureClient.
+MODULE
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple Measure.Mod
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple MeasureClient.Mod
+cp obj/amd64/*.Obj "$tmp/cli-only/"
+cd "$tmp/symbol-check/incompatible"
+sed 's/SIGNED32/SIGNED64/g' ../build/Measure.Mod > Measure.Mod
+run "$runner" Compiler.Compile -p=Unix64 --metaData=simple Measure.Mod
+cp obj/amd64/Measure.Obj "$tmp/cli-only/other library.Obj"
+cd "$tmp/cli-only"
+run ./kernelcli KernelObjects.Check MeasureClient.Obj Measure.Obj
+run ./kernelcli KernelObjects.Check Measure.Obj MeasureClient.Obj
+reject ./kernelcli KernelObjects.Check MeasureClient.Obj
+contains 'unresolved: Measure.Value'
+reject ./kernelcli KernelObjects.Check MeasureClient.Obj 'other library.Obj'
+contains 'fingerprint mismatch: Measure.Value'
+reject ./kernelcli KernelObjects.Check Measure.Obj Measure.Obj
+contains 'duplicate definition: Measure.'
+reject ./kernelcli KernelObjects.Check Measure.Obj invalid-header
+contains 'object check failed'
+echo 'PASS: resolving separately compiled references and rejecting missing, duplicate and incompatible symbols'
 run env PATH= ./kernelcli KernelCopy.Run "$tmp/static/kernel/amd64/input with spaces" < /dev/null
 cmp "$runner" "$tmp/output" || fail 'kernelcli lost filename operand boundaries'
 run env PATH= ./kernelcli KernelWC.Run < "$tmp/static/kernel/amd64/words"

@@ -92,14 +92,14 @@ BEGIN
 	RETURN List(r,h.entries,h.offers) & List(r,h.entries,h.requires)
 END Read;
 
-PROCEDURE Format*(CONST h: Header; CONST name: Name; VAR text: ARRAY OF CHAR): BOOLEAN;
+PROCEDURE JoinName*(CONST h: Header; CONST name: Name; separator: CHAR; VAR text: ARRAY OF CHAR): BOOLEAN;
 VAR i, p, n, index: SIGNED32;
 BEGIN
 	n := 0;
 	i := 0; WHILE (i < LEN(name)) & (name[i] # -1) DO
 		index := name[i];
 		IF (index < 1) OR (index > h.entries) THEN RETURN FALSE END;
-		IF i > 0 THEN IF n+1 >= LEN(text) THEN RETURN FALSE END; text[n] := '.'; INC(n) END;
+		IF i > 0 THEN IF n+1 >= LEN(text) THEN RETURN FALSE END; text[n] := separator; INC(n) END;
 		p := h.offset[index];
 		WHILE h.pool[p] # 0X DO
 			IF (n+1 >= LEN(text)) OR (h.pool[p] < ' ') OR (h.pool[p] = 7FX) THEN RETURN FALSE END;
@@ -108,6 +108,10 @@ BEGIN
 		INC(i)
 	END;
 	IF n >= LEN(text) THEN RETURN FALSE END; text[n] := 0X; RETURN TRUE
+END JoinName;
+
+PROCEDURE Format*(CONST h: Header; CONST name: Name; VAR text: ARRAY OF CHAR): BOOLEAN;
+BEGIN RETURN JoinName(h,name,'.',text)
 END Format;
 
 END KernelObjectHeaders.

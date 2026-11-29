@@ -1,7 +1,10 @@
 MODULE KernelObjects;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT H := KernelObjectHeaders, S := KernelObjectSections, KernelIO, Args := KernelArguments;
+IMPORT H := KernelObjectHeaders, S := KernelObjectSections, KernelSymbolCheck, KernelIO, Args := KernelArguments;
+
+PROCEDURE Check*(CONST args: Args.List): SIGNED64;
+BEGIN RETURN KernelSymbolCheck.Check(args) END Check;
 
 PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): BOOLEAN;
 VAR text: ARRAY 1024 OF CHAR; hex: ARRAY 19 OF CHAR; i, digit: SIGNED32; res: SIGNED64;

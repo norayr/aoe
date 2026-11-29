@@ -6,7 +6,7 @@ IMPORT H := KernelObjectHeaders;
 (* Streaming inspection of byte-addressed FoxOFB v8 sections. A visitor may
    see a prefix before a later error; never use these events to execute code. *)
 CONST Section* = 0; Alias* = 1; Reference* = 2;
-TYPE Visit* = PROCEDURE(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fingerprint: SIGNED64): BOOLEAN;
+TYPE Visit* = PROCEDURE {DELEGATE}(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fingerprint: SIGNED64): BOOLEAN;
 
 PROCEDURE RawNum(VAR r: H.Reader; VAR x: SIGNED64): BOOLEAN;
 VAR ch: CHAR; shift: SIGNED32; digit: SIGNED64;

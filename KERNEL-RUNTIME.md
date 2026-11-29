@@ -258,6 +258,21 @@ actual section references and checking their fingerprints. For instance,
 `KernelStreamCopy.Obj` declares `KernelIO` as its requirement, but building an
 active object also needs compiler-generated runtime calls.
 
+`KernelObjects.Check` takes explicit paths to a set of objects and checks the
+references from **all** their sections against section and alias definitions:
+
+```sh
+./kernelcli KernelObjects.Check obj/amd64/KernelIO.Obj obj/amd64/LinuxAMD64Syscalls.Obj
+```
+
+Success is silent (status 0). File order does not matter. Names match by
+segment and a nonzero reference fingerprint must equal the definition's
+fingerprint; a zero reference checks the name only. Missing or duplicate
+definitions and incompatible references fail. The per-invocation table has
+2048 slots and 64 KiB of name storage. This checks the supplied symbol set,
+not CPU compatibility, declared import initialization order or relocatability
+at a particular address. It neither searches for dependencies nor runs them.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
