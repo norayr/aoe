@@ -178,7 +178,14 @@ data until EOF using a 4 KiB buffer. Linux pipes connect this standalone
 program to other executables; aoe's in-process shell pipelines use A2 streams.
 
 For stages running as active objects inside one freestanding process, use
-`KernelPipes.Pipe`. One writer and one reader share a 4 KiB ring. `Write` and
+`KernelPipes.Pipe`. `NEW(pipe)` gives one writer and one reader a 4 KiB ring,
+matching hosted aoe (`ShellCommands.Prepare`); upstream A2's `Shell` requested
+1 KiB. `pipe := KernelPipes.NewSized(8192)` selects a capacity in bytes at
+creation (positive `SIGNED32`; check for `NIL`). It need not be a power of two.
+Storage is mapped on the first nonempty write and unmapped when the reader
+closes or the writer has closed and the ring is empty. Linux maps whole pages,
+but backpressure starts at the requested byte count. Leave the default for shell
+pipelines unless measurements justify buffering a larger burst. `Write` and
 `Read` take a byte array, offset and count; callers advance by the returned
 byte count and handle short transfers. `CloseWrite` lets the reader drain all
 buffered bytes before EOF. A stage that stops reading calls `CloseRead`, so a

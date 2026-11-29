@@ -3,7 +3,7 @@ MODULE PipeProbe;
 
 IMPORT P := KernelPipes, KernelInstances, Sys := LinuxAMD64Syscalls;
 
-CONST Total = P.Capacity * 13 + 71;
+CONST Total = P.DefaultCapacity * 13 + 71;
 
 TYPE Producer = OBJECT
 	VAR pipe: P.Pipe; result-: SIGNED64;
@@ -46,10 +46,25 @@ TYPE Producer = OBJECT
 	END Verify;
 	BEGIN {ACTIVE} result := Verify(); pipe.CloseRead END Consumer;
 
+PROCEDURE CheckCapacity(pipe: P.Pipe; size: SIGNED32): BOOLEAN;
+VAR buf: ARRAY 8200 OF CHAR;
+BEGIN
+	IF pipe = NIL THEN RETURN FALSE END;
+	IF pipe.Write(buf, 0, LEN(buf)) # size THEN RETURN FALSE END;
+	pipe.CloseWrite;
+	IF pipe.Read(buf, 0, LEN(buf)) # size THEN RETURN FALSE END;
+	IF pipe.Read(buf, 0, 1) # 0 THEN RETURN FALSE END;
+	pipe.CloseRead; RETURN TRUE
+END CheckCapacity;
+
 PROCEDURE Check(): SIGNED64;
 VAR pipe: P.Pipe; producer: Producer; consumer: Consumer; buf: ARRAY 1 OF CHAR;
 BEGIN
-	NEW(pipe); NEW(consumer, pipe); NEW(producer, pipe);
+	IF (P.NewSized(0) # NIL) OR (P.NewSized(-1) # NIL) THEN RETURN 6 END;
+	NEW(pipe); IF ~CheckCapacity(pipe, P.DefaultCapacity) THEN RETURN 7 END;
+	IF ~CheckCapacity(P.NewSized(1), 1) OR ~CheckCapacity(P.NewSized(8193), 8193) THEN RETURN 8 END;
+	pipe := P.NewSized(1009); IF pipe = NIL THEN RETURN 9 END;
+	NEW(consumer, pipe); NEW(producer, pipe);
 	IF (KernelInstances.Join(producer) # 0) OR (KernelInstances.Join(consumer) # 0) THEN RETURN 1 END;
 	IF (consumer.result # Total) OR (producer.result # Total) THEN RETURN 2 END;
 	NEW(pipe); NEW(producer, pipe);
