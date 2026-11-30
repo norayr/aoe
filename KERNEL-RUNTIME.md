@@ -248,6 +248,7 @@ and `-c` invocations still dispatch in the original process. The PTY test in
 ./kernelcli -c 'KernelCopy.Run "input file"' > output.bin
 printf 'hello aoe\n' | ./kernelcli -c 'KernelWC.Run'
 ./kernelcli -c 'KernelWC.Run < "input file" >> counts.txt'
+./kernelcli -c 'KernelCopy.Run < "input file" | KernelWC.Run'
 ```
 
 Spaces and tabs separate words; single and double quotes preserve literal
@@ -258,8 +259,13 @@ optional; quoted operators are literal. A command may have one redirection
 in each direction. The complete line is parsed before opening either file;
 input is opened first. In a prompt or batch, redirections apply only to the
 foreground command. The prompt's `exit` and `quit` take no redirections.
-There are no escapes or substitutions. Unquoted `|`, `&` and `;` are
-rejected. Text is limited to 4095 bytes and 64 argv words, including
+Unquoted `|` connects foreground stages with Linux pipes. Only the first
+stage can redirect input and only the last can redirect output. All stages
+run concurrently in forked copies of the runner, without `exec` or a hosted
+shell. The pipeline reports the leftmost failing stage, or zero if all pass.
+Tab completes command names again after a pipe. There are no escapes or
+substitutions; unquoted `&` and `;` are rejected. A line is limited to 4095
+bytes, 16 stages and 64 argv words total, including
 the command name. Parse errors return status 2 before running the command.
 Direct argv invocation retains Linux argument boundaries without these limits.
 
@@ -446,7 +452,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Connect foreground commands with streaming pipelines.
+1. Add background jobs and `wait` to the kernel shell.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

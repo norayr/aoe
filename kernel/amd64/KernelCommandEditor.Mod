@@ -72,8 +72,9 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			start := 0; n := 0; file := FALSE; word := FALSE; quote := 0X;
 			FOR i := 0 TO cursor-1 DO
 				ch := line[i];
-				IF (quote = 0X) & ((ch = ' ') OR (ch = '<') OR (ch = '>')) THEN
-					IF word OR (ch # ' ') THEN file := TRUE END; word := FALSE; start := i+1; n := 0
+				IF (quote = 0X) & ((ch = ' ') OR (ch = '<') OR (ch = '>') OR (ch = '|')) THEN
+					IF ch = '|' THEN file := FALSE ELSIF word OR (ch # ' ') THEN file := TRUE END;
+					word := FALSE; start := i+1; n := 0
 				ELSE
 					word := TRUE;
 					IF (ch = quote) THEN quote := 0X
@@ -82,7 +83,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 				END
 			END;
 			prefix[n] := 0X; end := cursor;
-			WHILE (line[end] # 0X) & ((quote # 0X) OR ((line[end] # ' ') & (line[end] # '<') & (line[end] # '>'))) DO
+			WHILE (line[end] # 0X) & ((quote # 0X) OR ((line[end] # ' ') & (line[end] # '<') & (line[end] # '>') & (line[end] # '|'))) DO
 				ch := line[end]; IF ch = quote THEN quote := 0X
 				ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch END; INC(end)
 			END

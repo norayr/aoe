@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Line := KernelCommandLine, B := KernelBuiltinNames, R := KernelRedirection, KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Args := KernelArguments, Line := KernelCommandLine, B := KernelBuiltinNames, Pipeline := KernelPipeline, KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
 BEGIN
@@ -37,10 +37,11 @@ BEGIN
 	name := Args.At(1); IF name = 0 THEN RETURN KernelPrompt.Run(Dispatch) END;
 	IF Args.Matches(name, "-c") THEN
 		IF Args.count # 3 THEN KernelIO.ErrorLine("kernelcli: -c requires one command string"); RETURN 2 END;
-		IF ~Line.Parse(Args.At(2),storage,operands) THEN RETURN 2 END;
-		IF ~R.Apply(storage.files) THEN RETURN 1 END;
-		name := Args.Item(operands,0); Args.SkipFirst(operands)
-	ELSE Args.Slice(2,operands) END;
+		IF ~Line.Parse(Args.At(2),storage) THEN RETURN 2 END;
+		IF storage.count = 1 THEN RETURN Pipeline.Invoke(Dispatch,storage.stages[0]) END;
+		RETURN Pipeline.Run(Dispatch,storage)
+	END;
+	Args.Slice(2,operands);
 	RETURN Dispatch(name,operands)
 END Main;
 

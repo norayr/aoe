@@ -493,6 +493,8 @@ run "$plugincli" Words.Print --kernel-abi
 printf '%s\n' 'Words initialized' --kernel-abi > expected
 cmp expected "$tmp/output" || fail 'named command discovery, initialization or operand forwarding failed'
 if timeout 15 "$plugincli" Words.Count one two three; then fail 'expected operand count'; else [ "$?" -eq 3 ] || fail 'named command returned wrong status'; fi
+if timeout 15 "$plugincli" -c 'Words.Count one two three | Words.Count one two'; then fail 'expected pipeline failure'
+else [ "$?" -eq 3 ] || fail 'pipeline did not return the leftmost failed status'; fi
 for entry in Words.Other Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi
@@ -587,9 +589,11 @@ contains 'cannot redirect input'
 cmp copied expected || fail 'truncated output before opening input'
 reject ./kernelcli -c 'KernelCopy.Run > absent-dir/output'
 contains 'cannot redirect output'
-for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run | KernelWC.Run' '   ' \
+for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run |' '   ' \
     'KernelCopy.Run >copied >>elsewhere' 'KernelCopy.Run >copied <' 'KernelCopy.Run >copied |' \
     'KernelCopy.Run <one <two' '>copied' 'KernelCopy.Run >""' 'KernelCopy.Run >>>copied' \
+    '| KernelWC.Run' 'KernelWC.Run || KernelWC.Run' 'KernelCopy.Run >copied | KernelWC.Run' \
+    'KernelCopy.Run | KernelWC.Run <copied' 'KernelCopy.Run | exit' \
     "$(awk 'BEGIN { for (i=0;i<4096;i++) printf "x" }')"; do
     if timeout 15 ./kernelcli -c "$bad" > counts 2> error; then fail 'kernelcli accepted invalid command text'
     else [ "$?" -eq 2 ] || fail 'unexpected parse error status'; fi
@@ -597,6 +601,19 @@ for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run | KernelWC.Run' '   ' \
 done
 cmp copied expected || fail 'invalid syntax changed a redirection target'
 echo 'PASS: redirecting kernel command input and output, truncation, append and prompt isolation'
+dd if=/dev/zero of='large input' bs=65536 count=32 2>/dev/null
+run sh -c 'exec ./kernelcli -c "$1" <&- >&-' sh \
+    'KernelCopy.Run <"large input"|KernelCopy.Run -|KernelCopy.Run >"large output"'
+cmp 'large input' 'large output' || fail 'streaming pipeline lost bytes or mishandled closed descriptors'
+printf '%s\n' 'KernelCopy.Run <"input > file"|KernelCopy.Run >batch-output' 'KernelCopy.Run batch-output' > batch-input
+run ./kernelcli < batch-input
+cmp 'input > file' "$tmp/output" || fail 'batch pipeline affected the next command'
+if timeout 15 ./kernelcli -c 'KernelCopy.Run <"large input"|KernelCopy.Run absent-input' > counts 2> error; then
+    fail 'pipeline succeeded after the consumer failed'
+else
+    status=$?; [ "$status" -eq 1 ] || [ "$status" -eq 141 ] || fail 'pipeline hung or returned unexpected status after reader exit'
+fi
+echo 'PASS: streaming foreground pipelines, early reader exit and stage failure status'
 cd "$tmp/static/kernel/amd64"
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello

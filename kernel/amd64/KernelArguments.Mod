@@ -37,11 +37,14 @@ END Slice;
 
 (* Borrow caller-owned, NUL-terminated words for the duration of dispatch. *)
 PROCEDURE FromWords*(CONST words: ARRAY OF ADDRESS; count: SIGNED32; VAR args: List);
+BEGIN WordRange(words,0,count,args) END FromWords;
+
+PROCEDURE WordRange*(CONST words: ARRAY OF ADDRESS; first,count: SIGNED32; VAR args: List);
 BEGIN
-	ASSERT((count >= 0) & (count <= LEN(words)));
+	ASSERT((first >= 0) & (first <= LEN(words)) & (count >= 0) & (count <= LEN(words)-first));
 	args.count := count;
-	IF count = 0 THEN args.items := 0 ELSE args.items := ADDRESS OF words[0] END
-END FromWords;
+	IF count = 0 THEN args.items := 0 ELSE args.items := ADDRESS OF words[first] END
+END WordRange;
 
 PROCEDURE SkipFirst*(VAR args: List);
 BEGIN IF args.count > 0 THEN DEC(args.count); INC(args.items, SIZEOF(ADDRESS)) END END SkipFirst;
