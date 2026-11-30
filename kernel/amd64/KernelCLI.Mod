@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Line := KernelCommandLine, B := KernelBuiltinNames, Shell := KernelShellSession,
+IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Shell := KernelShellSession,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
@@ -19,6 +19,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli   (prompt with Tab completion, or command lines on stdin)") # 0) OR
 			(KernelIO.WriteLine(1, "       prompt/batch: append & to run in background; wait joins all jobs") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Shell.Source script.Tool   (runs a script)") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli --config=file.Tool [command [operands]]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;
@@ -35,18 +36,35 @@ BEGIN
 END Dispatch;
 
 PROCEDURE Main(): SIGNED64;
-VAR name: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result: SIGNED64;
+VAR name,path: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result,index: SIGNED64;
+	file: ARRAY 4096 OF CHAR; n: SIGNED32; ch,quote: CHAR;
 BEGIN
-	name := Args.At(1); IF name = 0 THEN RETURN KernelPrompt.Run(Dispatch) END;
+	result := Shell.Init(session); IF result # 0 THEN RETURN result END;
+	index := 1; name := Args.At(index);
+	IF Args.MatchesPrefix(name,"--config=") THEN path := name+9; INC(index)
+	ELSIF Args.Matches(name,"--config") THEN path := Args.At(index+1); INC(index,2)
+	ELSE path := 0 END;
+	IF index # 1 THEN
+		IF (path = 0) OR Args.Matches(path,"") THEN KernelIO.ErrorLine("kernelcli: expected a configuration filename"); RETURN 2 END;
+		SYSTEM.GET(path,ch); quote := ch;
+		IF (quote = 22X) OR (quote = 27X) THEN
+			n := 0; INC(path); SYSTEM.GET(path,ch);
+			WHILE (ch # 0X) & (ch # quote) & (n < LEN(file)-1) DO file[n] := ch; INC(n); INC(path); SYSTEM.GET(path,ch) END;
+			IF ch = quote THEN SYSTEM.GET(path+1,ch) ELSE ch := ' ' END;
+			IF (ch # 0X) OR (n = 0) THEN KernelIO.ErrorLine("kernelcli: invalid quoted configuration filename"); RETURN 2 END;
+			file[n] := 0X; path := ADDRESS OF file[0]
+		END;
+		result := Shell.Source(session,Dispatch,path); IF result # 0 THEN RETURN Shell.Finish(session,result) END;
+		name := Args.At(index)
+	END;
+	IF name = 0 THEN RETURN KernelPrompt.Run(session,Dispatch) END;
 	IF Args.Matches(name, "-c") THEN
-		IF Args.count # 3 THEN KernelIO.ErrorLine("kernelcli: -c requires one command string"); RETURN 2 END;
-		Shell.Init(session); result := Shell.Execute(session,Dispatch,Args.At(2),TRUE,quit); RETURN Shell.Finish(session,result)
+		IF Args.count # index+2 THEN KernelIO.ErrorLine("kernelcli: -c requires one command string"); RETURN Shell.Finish(session,2) END;
+		result := Shell.Execute(session,Dispatch,Args.At(index+1),TRUE,quit)
+	ELSE
+		Args.Slice(index+1,operands); result := Shell.Invoke(session,Dispatch,name,operands)
 	END;
-	Args.Slice(2,operands);
-	IF Line.IsSource(name) THEN
-		Shell.Init(session); result := Shell.SourceCommand(session,Dispatch,operands); RETURN Shell.Finish(session,result)
-	END;
-	RETURN Dispatch(name,operands)
+	RETURN Shell.Finish(session,result)
 END Main;
 
 PROCEDURE {OPENING} Start;

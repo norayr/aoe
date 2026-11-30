@@ -68,4 +68,15 @@ BEGIN
 	RETURN FALSE
 END Matches;
 
+PROCEDURE MatchesPrefix*(text: ADDRESS; CONST prefix: ARRAY OF CHAR): BOOLEAN;
+VAR i: SIGNED32; ch: CHAR;
+BEGIN
+	IF text = 0 THEN RETURN FALSE END;
+	i := 0;
+	WHILE (i < LEN(prefix)) & (prefix[i] # 0X) DO
+		SYSTEM.GET(text+i,ch); IF ch # prefix[i] THEN RETURN FALSE END; INC(i)
+	END;
+	RETURN TRUE
+END MatchesPrefix;
+
 END KernelArguments.

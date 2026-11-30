@@ -529,6 +529,30 @@ printf 'data from stdin\n' > input-data
 run "$plugincli" Shell.Source consume.Tool < input-data
 cmp input-data "$tmp/output" || fail 'script and command stdin were not independent'
 echo 'PASS: expanding aliases and sourcing scripts in the kernel shell session'
+printf '%s\n' '# legacy alias file' 'hello=Echo.Run "default alias"' > Shell.Alias
+run "$plugincli" hello extra
+printf '%s\n' 'default alias' extra > expected
+cmp expected "$tmp/output" || fail 'default alias file was not loaded before argv dispatch'
+cat > 'startup config.Tool' <<'SCRIPT'
+alias hello='Echo.Run "configured alias"'
+savealias "saved aliases.Tool"
+alias other=Echo.Run added
+savealias
+SCRIPT
+run "$plugincli" '--config="startup config.Tool"' hello 'two operands' ''
+printf '%s\n' 'configured alias' 'two operands' '' > expected
+cmp expected "$tmp/output" || fail 'config did not preserve argv boundaries or alias state'
+grep -Fxq 'alias other=Echo.Run added' 'saved aliases.Tool' || fail 'savealias forgot its last path'
+printf '%s\n' 'loadalias "saved aliases.Tool"' > load.Tool
+run "$plugincli" --config load.Tool -c 'other extra'
+printf '%s\n' added extra > expected
+cmp expected "$tmp/output" || fail 'saved alias did not load before -c'
+printf '%s\n' 'loadalias missing-alias-file' > bad-config.Tool
+reject "$plugincli" --config=bad-config.Tool hello
+contains 'cannot open alias file'
+if grep -Fq 'default alias' "$tmp/output"; then fail 'ran requested command after config failure'; fi
+rm Shell.Alias
+echo 'PASS: alias persistence and startup scripts in the kernel shell'
 run "$plugincli" -c "Echo.Run 'two words' '' -- --kernel-abi"
 printf '%s\n' 'two words' '' -- --kernel-abi > expected
 cmp expected "$tmp/output" || fail 'named command lost parsed operands'

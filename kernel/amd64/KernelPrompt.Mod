@@ -63,11 +63,11 @@ BEGIN
 	RETURN 0
 END Read;
 
-PROCEDURE Run*(dispatch: Pipeline.Dispatch): SIGNED64;
+PROCEDURE Run*(VAR session: Shell.Session; dispatch: Pipeline.Dispatch): SIGNED64;
 VAR saved,editing: Term; tty,quit: BOOLEAN; editor: E.Editor; line: E.Line; state,i: SIGNED32;
-	session: Shell.Session; result,last: SIGNED64;
+	result,last: SIGNED64;
 BEGIN
-	tty := Terminal(5401H,saved) = 0; last := 0; Shell.Init(session);
+	tty := Terminal(5401H,saved) = 0; last := 0;
 	IF tty THEN
 		NEW(editor); IF editor = NIL THEN RETURN 1 END;
 		editing := saved; editing.local := editing.local-{0,1,3,6,15}; EXCL(editing.input,10);

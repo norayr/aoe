@@ -1,49 +1,101 @@
 MODULE KernelShellSession;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases,
+IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases, Files := KernelShellFiles,
 	Pipeline := KernelPipeline, Jobs := KernelJobs, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST MaxDepth = 16;
-TYPE Session* = RECORD aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32 END;
+TYPE Session* = RECORD aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR END;
 
-PROCEDURE Init*(VAR s: Session);
-BEGIN s.aliases := NIL; s.depth := 0; Jobs.Init(s.jobs) END Init;
+PROCEDURE Remember(VAR s: Session; path: ADDRESS): BOOLEAN;
+VAR i: SIGNED32; ch: CHAR;
+BEGIN
+	FOR i := 0 TO LEN(s.aliasPath)-1 DO
+		SYSTEM.GET(path+i,ch); s.aliasPath[i] := ch; IF ch = 0X THEN RETURN TRUE END
+	END;
+	RETURN FALSE
+END Remember;
+
+PROCEDURE Table(VAR s: Session): BOOLEAN;
+BEGIN IF s.aliases = NIL THEN NEW(s.aliases) END; RETURN s.aliases # NIL END Table;
+
+PROCEDURE SkipSpace(VAR path: ADDRESS): CHAR;
+VAR ch: CHAR;
+BEGIN SYSTEM.GET(path,ch); WHILE (ch = ' ') OR (ch = 09X) DO INC(path); SYSTEM.GET(path,ch) END; RETURN ch END SkipSpace;
+
+PROCEDURE Load(VAR s: Session; path: ADDRESS; optional: BOOLEAN): SIGNED64;
+VAR reader: Files.Reader; line: ARRAY 4096 OF CHAR; state: SIGNED32; result,fd: SIGNED64; text: ADDRESS; ch: CHAR;
+BEGIN
+	fd := Files.Open(reader,path);
+	IF optional & (fd = -2) THEN RETURN 0 END;
+	IF fd < 0 THEN IO.ErrorLine("kernelcli: cannot open alias file"); RETURN 1 END;
+	result := 0;
+	LOOP
+		state := Files.Line(reader,line);
+		IF state <= 0 THEN
+			IF state < 0 THEN IO.ErrorLine("kernelcli: cannot read alias file"); result := 1 END; EXIT
+		END;
+		text := ADDRESS OF line[0]; ch := SkipSpace(text);
+		IF (ch # '#') & (ch # 0X) THEN
+			IF ~Table(s) THEN result := 1; EXIT END;
+			IF Args.MatchesPrefix(text,"alias") THEN
+				SYSTEM.GET(text+5,ch); IF (ch = ' ') OR (ch = 09X) THEN INC(text,6) END
+			END;
+			IF SkipSpace(text) # 0X THEN result := s.aliases.Define(text); IF result # 0 THEN EXIT END END
+		END
+	END;
+	IF ~Files.Close(reader) & (result = 0) THEN result := 1 END;
+	IF (result = 0) & ~Remember(s,path) THEN RETURN 1 END;
+	RETURN result
+END Load;
+
+PROCEDURE Init*(VAR s: Session): SIGNED64;
+VAR ok: BOOLEAN;
+	PROCEDURE Default(CONST path: ARRAY OF CHAR): BOOLEAN;
+	BEGIN RETURN Remember(s,ADDRESS OF path[0]) END Default;
+BEGIN
+	s.aliases := NIL; s.depth := 0; Jobs.Init(s.jobs); ok := Default("Shell.Alias");
+	RETURN Load(s,ADDRESS OF s.aliasPath[0],TRUE)
+END Init;
+
+PROCEDURE AliasFile(VAR s: Session; CONST args: Args.List; load: BOOLEAN): SIGNED64;
+VAR path: ADDRESS; fd, closed: SIGNED64; ok: BOOLEAN; i: SIGNED32; ch: CHAR;
+BEGIN
+	path := Args.Item(args,0); IF path = 0 THEN path := ADDRESS OF s.aliasPath[0] END;
+	IF (args.count > 1) OR Args.Matches(path,"") THEN IO.ErrorLine("kernelcli: expected at most one alias filename"); RETURN 2 END;
+	i := 0; SYSTEM.GET(path,ch);
+	WHILE ch # 0X DO
+		INC(i); IF i = LEN(s.aliasPath) THEN IO.ErrorLine("kernelcli: alias filename too long"); RETURN 2 END;
+		SYSTEM.GET(path+i,ch)
+	END;
+	IF load THEN RETURN Load(s,path,FALSE) END;
+	REPEAT fd := Sys.Call6(257,-100,path,241H,1B6H,0,0) UNTIL fd # -4;
+	IF fd < 0 THEN IO.ErrorLine("kernelcli: cannot create alias file"); RETURN 1 END;
+	ok := (s.aliases = NIL) OR s.aliases.Write(SIGNED32(fd)); closed := Sys.Call3(3,fd,0,0);
+	IF ~ok OR (closed # 0) THEN IO.ErrorLine("kernelcli: cannot write alias file"); RETURN 1 END;
+	IF ~Remember(s,path) THEN RETURN 1 END;
+	RETURN 0
+END AliasFile;
 
 (* Scripts have their own descriptors and never consume the command's stdin.
    A buffer may read ahead because it belongs to this script frame alone. *)
-PROCEDURE Source(VAR s: Session; dispatch: Pipeline.Dispatch; path: ADDRESS): SIGNED64;
-VAR fd, n, result, closed: SIGNED64; buffer,line: ARRAY 4096 OF CHAR;
-	pos, used, len: SIGNED32; ch: CHAR; quit: BOOLEAN;
+PROCEDURE Source*(VAR s: Session; dispatch: Pipeline.Dispatch; path: ADDRESS): SIGNED64;
+VAR reader: Files.Reader; result: SIGNED64; line: ARRAY 4096 OF CHAR; state: SIGNED32; quit: BOOLEAN;
 BEGIN
 	IF s.depth = MaxDepth THEN IO.ErrorLine("kernelcli: script nesting limit exceeded"); RETURN 2 END;
-	REPEAT fd := Sys.Call6(257,-100,path,0,0,0,0) UNTIL fd # -4;
-	IF fd < 0 THEN IO.ErrorLine("kernelcli: cannot open script"); RETURN 1 END;
-	IF fd < 3 THEN
-		REPEAT n := Sys.Call3(72,fd,0,3) UNTIL n # -4; (* F_DUPFD *)
-		closed := Sys.Call3(3,fd,0,0); fd := n;
-		IF fd < 0 THEN IO.ErrorLine("kernelcli: cannot move script descriptor"); RETURN 1 END
-	END;
-	INC(s.depth); pos := 0; used := 0; len := 0; result := 0; quit := FALSE;
+	IF Files.Open(reader,path) < 0 THEN IO.ErrorLine("kernelcli: cannot open script"); RETURN 1 END;
+	INC(s.depth); result := 0;
 	LOOP
-		IF pos = used THEN
-			n := IO.Read(SIGNED32(fd),buffer);
-			IF n < 0 THEN IO.ErrorLine("kernelcli: cannot read script"); result := 1; EXIT END;
-			IF n = 0 THEN
-				IF len > 0 THEN line[len] := 0X; result := Execute(s,dispatch,ADDRESS OF line[0],FALSE,quit) END;
-				EXIT
-			END;
-			pos := 0; used := SIGNED32(n)
+		state := Files.Line(reader,line);
+		IF state <= 0 THEN
+			IF state = -1 THEN IO.ErrorLine("kernelcli: cannot read script"); result := 1
+			ELSIF state = -2 THEN IO.ErrorLine("kernelcli: invalid or overlong script line"); result := 2 END;
+			EXIT
 		END;
-		ch := buffer[pos]; INC(pos);
-		IF (ch = 0AX) OR (ch = 0DX) THEN
-			line[len] := 0X; result := Execute(s,dispatch,ADDRESS OF line[0],FALSE,quit); len := 0;
-			IF (result # 0) OR quit THEN EXIT END
-		ELSIF (len = LEN(line)-1) OR (ch = 0X) THEN IO.ErrorLine("kernelcli: invalid or overlong script line"); result := 2; EXIT
-		ELSE line[len] := ch; INC(len) END
+		result := Execute(s,dispatch,ADDRESS OF line[0],FALSE,quit);
+		IF (result # 0) OR quit THEN EXIT END
 	END;
-	DEC(s.depth); closed := Sys.Call3(3,fd,0,0);
-	IF (closed # 0) & (result = 0) THEN RETURN 1 END;
+	DEC(s.depth); IF ~Files.Close(reader) & (result = 0) THEN RETURN 1 END;
 	RETURN result
 END Source;
 
@@ -55,8 +107,51 @@ BEGIN
 	RETURN Source(s,dispatch,path)
 END SourceCommand;
 
+PROCEDURE Control(VAR s: Session; dispatch: Pipeline.Dispatch; CONST stage: Cmd.Stage; tail: ADDRESS; VAR quit: BOOLEAN): SIGNED64;
+VAR name,part: ADDRESS; i,j: SIGNED64; n: SIGNED32; text: ARRAY 4096 OF CHAR; ch: CHAR;
+BEGIN
+	name := stage.name;
+	IF Cmd.IsWait(name) THEN RETURN Jobs.WaitCommand(s.jobs,stage) END;
+	IF (stage.files.input # 0) OR (stage.files.output # 0) THEN
+		IO.ErrorLine("kernelcli: session commands do not take redirections"); RETURN 2
+	END;
+	IF Cmd.IsExit(name) THEN
+		IF Jobs.Plain(stage) THEN quit := TRUE; RETURN 0 END;
+		IO.ErrorLine("kernelcli: exit takes no operands"); RETURN 2
+	ELSIF Cmd.IsSource(name) THEN RETURN SourceCommand(s,dispatch,stage.args)
+	ELSIF Cmd.IsLoad(name) OR Cmd.IsSave(name) THEN RETURN AliasFile(s,stage.args,Cmd.IsLoad(name))
+	ELSIF Cmd.IsAlias(name) THEN
+		IF ~Table(s) THEN RETURN 1 END;
+		IF tail = 0 THEN (* Direct argv may supply the definition as one word. *)
+			n := 0;
+			FOR i := 0 TO stage.args.count-1 DO
+				IF i > 0 THEN IF n = LEN(text)-1 THEN RETURN 2 END; text[n] := ' '; INC(n) END;
+				part := Args.Item(stage.args,i); j := 0; SYSTEM.GET(part,ch);
+				WHILE ch # 0X DO
+					IF n = LEN(text)-1 THEN RETURN 2 END;
+					text[n] := ch; INC(n); INC(j); SYSTEM.GET(part+j,ch)
+				END
+			END;
+			text[n] := 0X; tail := ADDRESS OF text[0]
+		END;
+		RETURN s.aliases.Define(tail)
+	END;
+	IF stage.args.count = 0 THEN IO.ErrorLine("kernelcli: expected an alias name"); RETURN 2 END;
+	IF s.aliases # NIL THEN FOR i := 0 TO stage.args.count-1 DO s.aliases.Remove(Args.Item(stage.args,i)) END END;
+	RETURN 0
+END Control;
+
+PROCEDURE Invoke*(VAR s: Session; dispatch: Pipeline.Dispatch; name: ADDRESS; CONST args: Args.List): SIGNED64;
+VAR stage: Cmd.Stage; words: Aliases.Words; quit: BOOLEAN;
+BEGIN
+	stage.name := name; stage.args := args; stage.files.input := 0; stage.files.output := 0; stage.files.append := FALSE;
+	IF Cmd.Stateful(name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
+	IF (s.aliases # NIL) & ~s.aliases.ExpandOne(stage,words) THEN RETURN 2 END;
+	RETURN Pipeline.Invoke(dispatch,stage)
+END Invoke;
+
 PROCEDURE Execute*(VAR s: Session; dispatch: Pipeline.Dispatch; line: ADDRESS; direct: BOOLEAN; VAR quit: BOOLEAN): SIGNED64;
-VAR plan: Cmd.Storage; words: Aliases.Words; name, start: ADDRESS; i: SIGNED64; ch: CHAR;
+VAR plan: Cmd.Storage; words: Aliases.Words; name, start: ADDRESS; ch: CHAR;
 BEGIN
 	quit := FALSE;
 	start := line; SYSTEM.GET(line,ch); WHILE (ch = ' ') OR (ch = 09X) DO INC(line); SYSTEM.GET(line,ch) END;
@@ -66,23 +161,9 @@ BEGIN
 	END;
 	IF ~Cmd.Parse(start,plan) THEN RETURN 2 END;
 	name := plan.stages[0].name;
-	IF Cmd.IsExit(name) THEN
-		IF Jobs.Plain(plan.stages[0]) THEN quit := TRUE; RETURN 0 END;
-		IO.ErrorLine("kernelcli: exit takes no operands or redirections"); RETURN 2
-	ELSIF Cmd.IsWait(name) THEN RETURN Jobs.WaitCommand(s.jobs,plan.stages[0])
-	ELSIF Cmd.Stateful(name) THEN
-		IF (plan.stages[0].files.input # 0) OR (plan.stages[0].files.output # 0) THEN
-			IO.ErrorLine("kernelcli: session commands do not take redirections"); RETURN 2
-		END;
-		IF Cmd.IsSource(name) THEN RETURN SourceCommand(s,dispatch,plan.stages[0].args)
-		ELSIF Args.Matches(name,"alias") THEN
-			IF s.aliases = NIL THEN NEW(s.aliases); IF s.aliases = NIL THEN RETURN 1 END END;
-			RETURN s.aliases.Define(line)
-		ELSE
-			IF plan.stages[0].args.count = 0 THEN IO.ErrorLine("kernelcli: expected an alias name"); RETURN 2 END;
-			IF s.aliases # NIL THEN FOR i := 0 TO plan.stages[0].args.count-1 DO s.aliases.Remove(Args.Item(plan.stages[0].args,i)) END END;
-			RETURN 0
-		END
+	IF Cmd.Stateful(name) THEN
+		WHILE (ch # 0X) & (ch # ' ') & (ch # 09X) DO INC(line); SYSTEM.GET(line,ch) END;
+		RETURN Control(s,dispatch,plan.stages[0],line,quit)
 	END;
 	IF (s.aliases # NIL) & ~s.aliases.Expand(plan,words) THEN RETURN 2 END;
 	IF direct & ~plan.background & (plan.count = 1) THEN RETURN Pipeline.Invoke(dispatch,plan.stages[0]) END;

@@ -307,6 +307,15 @@ stdin. Blank lines and lines beginning with `#` after whitespace are ignored.
 Nested scripts share jobs and aliases; a failure stops that script, and
 `exit` inside a script returns to its caller. Script nesting is limited to 16.
 
+At startup, `kernelcli` reads a local `Shell.Alias` if present. `loadalias`
+accepts both `name=command` and `alias name=command` lines. `savealias`
+explicitly replaces its destination with the current definitions. Either
+command can take a filename, or reuse the last successful load/save path.
+Their qualified forms are `Shell.LoadAliases` and `Shell.SaveAliases`.
+`--config=file.Tool` (or `--config file.Tool`) sources a script before the
+prompt, `-c`, or a direct command. Config errors prevent startup; neither
+the config nor the alias file is saved automatically.
+
 ## Moving from static dispatch to loadable modules
 
 After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:
@@ -490,8 +499,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Finish shell parity, including alias persistence, startup configuration,
-   and nested interactive shells. Keep the existing `aoe` entry point until
+1. Finish shell parity, including nested interactive shells. Keep the existing `aoe` entry point until
    the freestanding shell passes the hosted CLI contracts.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
