@@ -1,13 +1,36 @@
 MODULE KernelCommandEditor;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Names := KernelCommandNames, B := KernelBuiltinNames, List := KernelCommandList, IO := KernelIO;
+IMPORT Args := KernelArguments, Names := KernelCommandNames, B := KernelBuiltinNames, List := KernelCommandList,
+	Paths := KernelPathCompletion, IO := KernelIO;
 
 TYPE Line* = ARRAY 4096 OF CHAR;
 	Editor* = OBJECT
-	VAR catalog: List.Catalog; prefix, first: ARRAY 256 OF CHAR; matches, size: SIGNED32;
+	VAR catalog: List.Catalog; prefix, first: Line; matches, size: SIGNED32;
+		history: ARRAY 64 OF Line; oldest, count, position: SIGNED32; draft: Line;
 		PROCEDURE &Init*;
 		BEGIN NEW(catalog) END Init;
+
+		PROCEDURE Remember*(CONST line: Line);
+		VAR slot: SIGNED32;
+		BEGIN
+			IF (count > 0) & Args.Matches(ADDRESS OF line[0],history[(oldest+count-1) MOD LEN(history)]) THEN RETURN END;
+			slot := (oldest+count) MOD LEN(history); history[slot] := line;
+			IF count = LEN(history) THEN oldest := (oldest+1) MOD LEN(history) ELSE INC(count) END
+		END Remember;
+
+		PROCEDURE BeginLine*;
+		BEGIN position := count END BeginLine;
+
+		PROCEDURE Recall*(older: BOOLEAN; VAR line: Line; VAR len,cursor: SIGNED32);
+		BEGIN
+			IF older THEN
+				IF position = 0 THEN RETURN END;
+				IF position = count THEN draft := line END; DEC(position)
+			ELSE IF position = count THEN RETURN END; INC(position) END;
+			IF position = count THEN line := draft ELSE line := history[(oldest+position) MOD LEN(history)] END;
+			len := 0; WHILE line[len] # 0X DO INC(len) END; cursor := len
+		END Recall;
 
 		PROCEDURE Offer(CONST text: ARRAY OF CHAR): BOOLEAN;
 		VAR i: SIGNED32;
@@ -41,17 +64,38 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			RETURN Offer(text)
 		END ProcedureName;
 
-		(* Complete the first word of the simple-command grammar. As in
-		   Shell.Complete, replace the whole word, preserving the line suffix. *)
-		PROCEDURE Complete*(VAR line: Line; VAR len, cursor: SIGNED32): BOOLEAN;
-		VAR start, end, i, dot, shift: SIGNED32; target: Names.Target; result: SIGNED64;
+		(* Find the raw word range but collect its unquoted prefix up to the
+		   cursor. Quoted and unquoted fragments are one operand in -c too. *)
+		PROCEDURE Token(CONST line: Line; cursor: SIGNED32; VAR start,end: SIGNED32; VAR file: BOOLEAN);
+		VAR i,n: SIGNED32; quote,ch: CHAR; word: BOOLEAN;
 		BEGIN
-			start := 0; WHILE (start < len) & (line[start] = ' ') DO INC(start) END;
-			end := start; WHILE (end < len) & (line[end] # ' ') DO INC(end) END;
-			IF (cursor < start) OR (cursor > end) OR (cursor-start >= LEN(prefix)) OR (catalog = NIL) THEN RETURN TRUE END;
-			dot := -1; FOR i := start TO cursor-1 DO prefix[i-start] := line[i]; IF line[i] = '.' THEN dot := i-start END END;
-			prefix[cursor-start] := 0X; matches := 0;
-			IF dot < 0 THEN
+			start := 0; n := 0; file := FALSE; word := FALSE; quote := 0X;
+			FOR i := 0 TO cursor-1 DO
+				ch := line[i];
+				IF (quote = 0X) & (ch = ' ') THEN
+					IF word THEN file := TRUE END; word := FALSE; start := i+1; n := 0
+				ELSE
+					word := TRUE;
+					IF (ch = quote) THEN quote := 0X
+					ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch
+					ELSE prefix[n] := ch; INC(n) END
+				END
+			END;
+			prefix[n] := 0X; end := cursor;
+			WHILE (line[end] # 0X) & ((quote # 0X) OR (line[end] # ' ')) DO
+				ch := line[end]; IF ch = quote THEN quote := 0X
+				ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch END; INC(end)
+			END
+		END Token;
+
+		PROCEDURE Complete*(VAR line: Line; VAR len, cursor: SIGNED32): BOOLEAN;
+		VAR start, end, i, dot, shift, back: SIGNED32; target: Names.Target; result: SIGNED64; file,dir: BOOLEAN; quote,ch: CHAR;
+		BEGIN
+			Token(line,cursor,start,end,file); matches := 0; back := 0;
+			dot := -1; i := 0; WHILE prefix[i] # 0X DO IF prefix[i] = '.' THEN dot := i END; INC(i) END;
+			IF file THEN IF ~Paths.Paths(prefix,Offer) THEN RETURN FALSE END
+			ELSIF catalog = NIL THEN RETURN TRUE
+			ELSIF dot < 0 THEN
 				result := List.ModuleNames(catalog,Module,TRUE);
 				IF ~Offer("KernelCopy.") OR ~Offer("KernelObjects.") OR ~Offer("KernelWC.") OR ~Offer("exit") OR ~Offer("quit") OR
 					~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
@@ -63,11 +107,22 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			END;
 			IF matches > 1 THEN RETURN IO.WriteLine(1,"") = 0 END;
 			IF matches = 1 THEN
+				IF file THEN
+					quote := line[start]; IF (quote # 22X) & (quote # 27X) THEN quote := 0X END;
+					i := 0; WHILE (quote = 0X) & (i < size) DO
+						ch := first[i]; IF (ch = ' ') OR (ch = '|') OR (ch = '<') OR (ch = '>') OR (ch = '&') OR (ch = ';') THEN quote := 22X END; INC(i)
+					END;
+					IF quote # 0X THEN
+						dir := first[size-1] = '/'; IF size+2 >= LEN(first) THEN RETURN TRUE END;
+						FOR i := size-1 TO 0 BY -1 DO first[i+1] := first[i] END; first[0] := quote; INC(size);
+						IF ~dir OR (end < len) THEN first[size] := quote; INC(size); IF dir THEN back := 1 END END
+					END
+				END;
 				shift := size-(end-start); IF len+shift >= LEN(line) THEN RETURN TRUE END;
 				IF shift > 0 THEN FOR i := len TO end BY -1 DO line[i+shift] := line[i] END
 				ELSIF shift < 0 THEN FOR i := end TO len DO line[i+shift] := line[i] END END;
 				FOR i := 0 TO size-1 DO line[start+i] := first[i] END;
-				INC(len,shift); cursor := start+size
+				INC(len,shift); cursor := start+size-back
 			END;
 			RETURN TRUE
 		END Complete;

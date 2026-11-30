@@ -13,6 +13,7 @@ Compiler.Compile -p=KernelAMD64 KernelSymbolCheck.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjects.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandLine.Mod
 Compiler.Compile -p=KernelAMD64 KernelBuiltinNames.Mod
+Compiler.Compile -p=KernelAMD64 KernelPathCompletion.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandEditor.Mod
 Compiler.Compile -p=KernelAMD64 KernelPrompt.Mod
 Compiler.Compile -p=KernelAMD64 KernelStreamCopy.Mod

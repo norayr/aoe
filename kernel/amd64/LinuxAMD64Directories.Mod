@@ -16,9 +16,9 @@ END Open;
 PROCEDURE Close*(CONST c: Cursor): BOOLEAN;
 BEGIN RETURN Sys.Call3(3,c.fd,0,0) = 0 END Close;
 
-(* Next potential regular file. linux_dirent64: reclen at 16, type at 18,
+(* linux_dirent64: reclen at 16, type at 18,
    NUL-terminated name at 19. Some filesystems return DT_UNKNOWN. *)
-PROCEDURE Next*(VAR c: Cursor; VAR name: Filename): SIGNED32;
+PROCEDURE Entry*(VAR c: Cursor; VAR name: Filename; VAR kind: CHAR): SIGNED32;
 VAR n: SIGNED64; at, size, i: SIGNED32;
 BEGIN
 	LOOP
@@ -31,15 +31,31 @@ BEGIN
 		size := ORD(c.data[at+16])+256*ORD(c.data[at+17]);
 		IF (size < 20) OR (size > c.end-at) THEN RETURN -1 END;
 		INC(c.pos,size);
-		IF (c.data[at+18] = 08X) OR (c.data[at+18] = 0X) THEN
-			i := 0;
-			WHILE (19+i < size) & (i < LEN(name)) DO
-				name[i] := c.data[at+19+i]; IF name[i] = 0X THEN RETURN 1 END; INC(i)
-			END;
-			RETURN -1
-		END
+		kind := c.data[at+18]; i := 0;
+		WHILE (19+i < size) & (i < LEN(name)) DO
+			name[i] := c.data[at+19+i]; IF name[i] = 0X THEN RETURN 1 END; INC(i)
+		END;
+		RETURN -1
 	END
+END Entry;
+
+PROCEDURE Next*(VAR c: Cursor; VAR name: Filename): SIGNED32;
+VAR kind: CHAR; result: SIGNED32;
+BEGIN
+	REPEAT result := Entry(c,name,kind) UNTIL (result # 1) OR (kind = 08X) OR (kind = 0X);
+	RETURN result
 END Next;
+
+(* Completion follows a directory symlink for its slash, but offers the name
+   as typed. Only query metadata; never open a candidate FIFO or device. *)
+PROCEDURE IsDirectory*(CONST c: Cursor; CONST name: Filename; kind: CHAR): BOOLEAN;
+VAR stat: ARRAY 144 OF CHAR; res: SIGNED64; mode: UNSIGNED32;
+BEGIN
+	IF (kind # 0X) & (kind # 0AX) THEN RETURN kind = 04X END;
+	REPEAT res := Sys.Call6(262,c.fd,ADDRESS OF name[0],ADDRESS OF stat[0],0,0,0) UNTIL res # -4;
+	IF res # 0 THEN RETURN FALSE END;
+	SYSTEM.GET(ADDRESS OF stat[24],mode); RETURN mode DIV 1000H MOD 16 = 4
+END IsDirectory;
 
 (* Recheck the opened descriptor, independently of directory entry type.
    O_NONBLOCK avoids hanging on FIFOs; O_NOFOLLOW skips symbolic links. *)

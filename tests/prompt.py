@@ -42,6 +42,20 @@ def exercise(runner, cwd):
         os.write(master, b'\r')
         expect(b'\npreserved\r')
         expect(b'\n> ')
+        # History returns to the unsent draft when we move past the newest entry.
+        os.write(master, b'Words.Print draft\x1b[A')
+        expect(b'> Words.Print preserved\x1b[K')
+        os.write(master, b'\x1b[B\r')
+        expect(b'\ndraft\r')
+        expect(b'\n> ')
+        # Keep the symlink's spelling and leave the directory quote open until
+        # the file itself is completed. This needs no libc in kernelcli.
+        os.write(master, b'Words.Print nav-l\t')
+        expect(b'> Words.Print "nav-link dir/\x1b[K')
+        os.write(master, b'uni\t')
+        expect(b'> Words.Print "nav-link dir/unique file"\x1b[K')
+        os.write(master, b'\x03')
+        expect(b'\n> ')
         os.write(master, b'wrong\x03')
         expect(b'\n> ')
         os.write(master, b'\x04')

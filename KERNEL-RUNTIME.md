@@ -225,7 +225,13 @@ With no arguments, `./kernelcli` opens a `> ` prompt on a terminal. After
 compiling the `Echo` example below, type `Ec`, press Tab, type `R` and press
 Tab again: the line is now `Echo.Run`. A unique match replaces the command
 word at the cursor, preserving operands; multiple matches are displayed.
-Left/right and Home/End move the cursor, Backspace edits, Ctrl+C cancels the
+In operand position, Tab completes paths. A directory gets a trailing slash,
+including when reached through a symlink. A filename containing spaces is
+quoted; a quoted directory stays open for the next component. Dotfiles appear
+when the basename prefix starts with a dot. Up/Down browse the last 64
+submitted nonblank lines in this session, skipping consecutive duplicates;
+Down past the newest entry restores the draft. Left/right and Home/End move
+the cursor, Backspace edits, Ctrl+C cancels the
 line and Ctrl+D on an empty line exits. With redirected stdin, commands are
 read one line at a time without prompts, stopping on failure.
 
@@ -433,8 +439,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Complete filenames in operand position, including quoting and directory
-   suffixes, and support history navigation as in the hosted shell.
+1. Add simple-command input and output redirection to the kernel shell.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

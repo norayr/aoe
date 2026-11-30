@@ -27,6 +27,7 @@ PROCEDURE Read(editor: E.Editor; tty: BOOLEAN; VAR line: E.Line): SIGNED32;
 VAR key: ARRAY 1 OF CHAR; n: SIGNED64; cursor,len,i,escape: SIGNED32; overflow: BOOLEAN; ch: CHAR;
 BEGIN
 	len := 0; cursor := 0; escape := 0; overflow := FALSE; line[0] := 0X;
+	IF tty THEN editor.BeginLine END;
 	IF tty & (IO.WriteAll(1,"> ",2) # 0) THEN RETURN -1 END;
 	LOOP
 		n := IO.Read(0,key); IF n < 0 THEN RETURN -1 END;
@@ -38,7 +39,8 @@ BEGIN
 			IF (escape = 1) & (ch = '[') THEN escape := 2
 			ELSE
 				IF escape = 2 THEN
-					IF (ch = 'D') & (cursor > 0) THEN DEC(cursor) ELSIF (ch = 'C') & (cursor < len) THEN INC(cursor)
+					IF (ch = 'A') OR (ch = 'B') THEN editor.Recall(ch = 'A',line,len,cursor)
+					ELSIF (ch = 'D') & (cursor > 0) THEN DEC(cursor) ELSIF (ch = 'C') & (cursor < len) THEN INC(cursor)
 					ELSIF ch = 'H' THEN cursor := 0 ELSIF ch = 'F' THEN cursor := len END
 				END;
 				escape := 0
@@ -94,6 +96,7 @@ BEGIN
 		IF state = 0 THEN
 			i := 0; WHILE (line[i] = ' ') OR (line[i] = 09X) DO INC(i) END;
 			IF line[i] # 0X THEN
+				IF tty THEN editor.Remember(line) END;
 				IF Cmd.Parse(ADDRESS OF line[i],storage,args) THEN
 					name := Args.Item(args,0); Args.SkipFirst(args);
 					IF (args.count = 0) & (Args.Matches(name,"exit") OR Args.Matches(name,"quit")) THEN RETURN last END;

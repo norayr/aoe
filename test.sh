@@ -474,6 +474,11 @@ BEGIN END Count;
 END Words.
 MODULE
 (cd "$tmp/hosted-prompt" && run "$runner" Compiler.Compile -p=Unix64 Words.Mod)
+for work in "$tmp/hosted-prompt" "$PWD"; do
+    mkdir "$work/nav-target"
+    touch "$work/nav-target/unique file" "$work/nav-target/.unlisted"
+    ln -s nav-target "$work/nav-link dir"
+done
 run python3 "$distribution/tests/prompt.py" "$runner" "$tmp/hosted-prompt"
 run python3 "$distribution/tests/prompt.py" "$plugincli" "$PWD"
 printf 'Echo.Run "two words"\nEcho.Run second\n' > batch
