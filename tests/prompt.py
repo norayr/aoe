@@ -67,8 +67,10 @@ def exercise(runner, cwd):
         os.write(master, b'Words.Print visible\r')
         expect(b'\nvisible\r')
         expect(b'\n> ')
-        os.write(master, b'Words.Print first | Wor\tPr\t')
-        expect(b'> Words.Print first | Words.Print\x1b[K')
+        # Count with no operands emits nothing. A writer whose consumer exits
+        # without reading can correctly fail with a broken pipe instead.
+        os.write(master, b'Words.Count | Wor\tPr\t')
+        expect(b'> Words.Count | Words.Print\x1b[K')
         os.write(master, b' second\r')
         expect(b'\nsecond\r')
         expect(b'\n> ')

@@ -322,6 +322,12 @@ Nested shells share aliases, history and jobs. An inner `exit` returns to
 the outer shell. Input and output redirections on the nested shell apply
 only inside it, for example `batch < commands.Tool > output.txt`.
 
+Existing scripts can also use `Shell.Copy` to stream stdin to stdout,
+`System.ShowFile` to stream a named file, and `System.Ln` for a line break.
+`Shell.Help`, `Shell.Clear` and `Shell.Version` are available as `help`,
+`clear` and `version` at the prompt. These commands do not load the hosted
+`Shell` or `System` modules.
+
 ## Moving from static dispatch to loadable modules
 
 After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:

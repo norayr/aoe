@@ -728,6 +728,22 @@ for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run |' '   ' \
 done
 cmp copied expected || fail 'invalid syntax changed a redirection target'
 echo 'PASS: redirecting kernel command input and output, truncation, append and prompt isolation'
+printf 'file contents\n' > 'shared shell input'
+cat > shared.Tool <<'SCRIPT'
+System.ShowFile "shared shell input" | Shell.Copy
+System.Ln
+Shell.Version
+Shell.Clear
+SCRIPT
+run "$runner" < shared.Tool
+cp "$tmp/output" hosted-output
+run ./kernelcli < shared.Tool
+cmp hosted-output "$tmp/output" || fail 'shared shell commands produced different bytes'
+run ./kernelcli -c 'Shell.Help'
+contains 'usage: kernelcli'
+reject ./kernelcli System.ShowFile no-such-input
+contains 'cannot open file'
+echo 'PASS: shared hosted and freestanding shell commands in an unchanged script'
 dd if=/dev/zero of='large input' bs=65536 count=32 2>/dev/null
 run sh -c 'exec ./kernelcli -c "$1" <&- >&-' sh \
     'KernelCopy.Run <"large input"|KernelCopy.Run -|KernelCopy.Run >"large output"'

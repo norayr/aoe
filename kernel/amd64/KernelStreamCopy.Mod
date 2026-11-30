@@ -3,7 +3,7 @@ MODULE KernelStreamCopy;
 
 IMPORT KernelIO;
 
-PROCEDURE Copy(input, output: SIGNED32): SIGNED64;
+PROCEDURE Copy*(input, output: SIGNED32): SIGNED64;
 VAR buffer: ARRAY 4096 OF CHAR; count, res: SIGNED64;
 BEGIN
 	LOOP

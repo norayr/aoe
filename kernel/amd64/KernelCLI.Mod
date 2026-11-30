@@ -2,13 +2,16 @@ MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Shell := KernelShellSession, KernelObjectPaths,
-	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
+	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
 BEGIN
-	IF Args.Matches(name,"--help") & (operands.count = 0) THEN
+	IF ((Args.Matches(name,"--help") OR Args.Matches(name,"-h")) & (operands.count = 0)) OR
+		Args.Matches(name,"help") OR Args.Matches(name,B.ShellHelp) THEN
 		IF (KernelIO.WriteLine(1, "usage: kernelcli KernelCopy.Run [file|-]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelWC.Run < input") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli Shell.Copy < input") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli System.ShowFile file") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Inspect [--sections] < module.Obj") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Check [--kernel-abi] module.Obj [dependency.Obj ...]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Relocate module.Obj [dependency.Obj ...] > image.bin") # 0) OR
@@ -32,6 +35,11 @@ BEGIN
 	ELSIF Args.Matches(name,B.Check) THEN RETURN KernelObjects.Check(operands)
 	ELSIF Args.Matches(name,B.Relocate) THEN RETURN KernelObjects.Relocate(operands)
 	ELSIF Args.Matches(name,B.Run) THEN RETURN KernelObjects.Run(operands)
+	ELSIF Args.Matches(name,B.ShellCopy) THEN RETURN KernelShellIO.Copy()
+	ELSIF Args.Matches(name,B.ShowFile) THEN RETURN KernelShellIO.ShowFile(operands)
+	ELSIF Args.Matches(name,B.Ln) THEN RETURN KernelShellIO.Ln()
+	ELSIF Args.Matches(name,"clear") OR Args.Matches(name,B.ShellClear) THEN RETURN KernelShellIO.Clear()
+	ELSIF Args.Matches(name,"version") OR Args.Matches(name,B.ShellVersion) THEN RETURN KernelShellIO.Version()
 	ELSE RETURN KernelObjects.Dispatch(name,operands) END
 END Dispatch;
 

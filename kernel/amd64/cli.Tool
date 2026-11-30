@@ -24,6 +24,7 @@ Compiler.Compile -p=KernelAMD64 KernelPathCompletion.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandEditor.Mod
 Compiler.Compile -p=KernelAMD64 KernelPrompt.Mod
 Compiler.Compile -p=KernelAMD64 KernelStreamCopy.Mod
+Compiler.Compile -p=KernelAMD64 KernelShellIO.Mod
 Compiler.Compile -p=KernelAMD64 KernelCopy.Mod
 Compiler.Compile -p=KernelAMD64 KernelWordCount.Mod
 Compiler.Compile -p=KernelAMD64 KernelWC.Mod
