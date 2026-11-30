@@ -1,9 +1,9 @@
 MODULE KernelPipeline;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Cmd := KernelCommandLine, R := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Cmd := KernelCommandLine, R := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
-TYPE Dispatch* = PROCEDURE(name: ADDRESS; CONST args: Args.List): SIGNED64;
+TYPE Dispatch* = PROCEDURE(CONST stage: Cmd.Stage): SIGNED64;
 	Pipe = ARRAY 2 OF SIGNED32;
 	Links = ARRAY Cmd.MaxStages-1 OF Pipe;
 	Worker = RECORD pid, code: SIGNED64 END;
@@ -48,7 +48,7 @@ BEGIN FOR i := 0 TO count-1 DO Close(links[i,0]); Close(links[i,1]) END END Clos
 PROCEDURE Invoke*(dispatch: Dispatch; CONST stage: Cmd.Stage): SIGNED64;
 BEGIN
 	IF ~R.Apply(stage.files) THEN RETURN 1 END;
-	RETURN dispatch(stage.name,stage.args)
+	RETURN dispatch(stage)
 END Invoke;
 
 (* Collect any finished workers without losing the leftmost failure order.

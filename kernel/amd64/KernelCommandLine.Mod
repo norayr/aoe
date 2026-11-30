@@ -4,9 +4,11 @@ MODULE KernelCommandLine;
 IMPORT SYSTEM, Args := KernelArguments, R := KernelRedirection, KernelIO;
 
 CONST MaxStages* = 16; MaxWords* = 64;
-TYPE Stage* = RECORD name*: ADDRESS; args*: Args.List; files*: R.Files END;
+(* spelling parallels args for commands that read the original shell text.
+   A missing spelling points callers back to the literal argv word. *)
+TYPE Stage* = RECORD name*: ADDRESS; args*, spelling*: Args.List; files*: R.Files; fromArgv*: BOOLEAN END;
 	Storage* = RECORD
-		text: ARRAY 4096 OF CHAR; words: ARRAY MaxWords OF ADDRESS;
+		text, raw: ARRAY 4096 OF CHAR; words, spellings: ARRAY MaxWords OF ADDRESS;
 		stages*: ARRAY MaxStages OF Stage; count-: SIGNED32; background-: BOOLEAN
 	END;
 
@@ -42,17 +44,21 @@ BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR IsBatch(name) OR 
 	IsAlias(name) OR IsUnalias(name) OR IsLoad(name) OR IsSave(name)
 END Stateful;
 
-(* Parse one pipeline, optionally ending in &; each stage borrows storage. Strip
-   matching quotes, including empty quoted words. Outside quotes, blanks
-   delimit words. Never dispatch a partial or truncated line. *)
+(* Parse one pipeline, optionally ending in &; each stage borrows storage.
+   Keep both the original word spelling and the decoded value. Outside
+   quotes, blanks delimit words. Never dispatch a partial or truncated line. *)
 PROCEDURE Parse*(line: ADDRESS; VAR storage: Storage): BOOLEAN;
-VAR at, out, count, start, first, i: SIGNED32; quote, ch, pending, peek: CHAR; files: R.Files;
+VAR at, out, count, start, first, rawStart, rawOut, i: SIGNED32; quote, ch, pending, peek: CHAR; files: R.Files;
 	PROCEDURE Finish(): BOOLEAN;
+	VAR j: SIGNED32;
 	BEGIN
 		IF start < 0 THEN RETURN TRUE END;
 		IF pending = 0X THEN
 			IF count = LEN(storage.words) THEN KernelIO.ErrorLine("kernelcli: too many words"); RETURN FALSE END;
-			storage.words[count] := ADDRESS OF storage.text[start]; INC(count)
+			storage.words[count] := ADDRESS OF storage.text[start];
+			storage.spellings[count] := ADDRESS OF storage.raw[rawOut]; INC(count);
+			FOR j := rawStart TO at-1 DO SYSTEM.GET(line+j,storage.raw[rawOut]); INC(rawOut) END;
+			storage.raw[rawOut] := 0X; INC(rawOut)
 		ELSIF start = out THEN KernelIO.ErrorLine("kernelcli: empty redirection filename"); RETURN FALSE
 		ELSIF pending = '<' THEN files.input := ADDRESS OF storage.text[start]
 		ELSE files.output := ADDRESS OF storage.text[start] END;
@@ -71,18 +77,18 @@ VAR at, out, count, start, first, i: SIGNED32; quote, ch, pending, peek: CHAR; f
 		IF storage.count = LEN(storage.stages) THEN KernelIO.ErrorLine("kernelcli: too many pipeline stages"); RETURN FALSE END;
 		storage.stages[storage.count].name := name;
 		Args.WordRange(storage.words,first+1,count-first-1,storage.stages[storage.count].args);
-		storage.stages[storage.count].files := files; INC(storage.count);
+		Args.WordRange(storage.spellings,first+1,count-first-1,storage.stages[storage.count].spelling);
+		storage.stages[storage.count].files := files; storage.stages[storage.count].fromArgv := FALSE; INC(storage.count);
 		first := count; files.input := 0; files.output := 0; files.append := FALSE; RETURN TRUE
 	END EndStage;
 BEGIN
 	at := 0; out := 0; count := 0; quote := 0X; start := -1; pending := 0X;
-	first := 0; storage.count := 0; storage.background := FALSE;
+	first := 0; rawOut := 0; storage.count := 0; storage.background := FALSE;
 	files.input := 0; files.output := 0; files.append := FALSE;
 	LOOP
 		SYSTEM.GET(line+at, ch);
 		IF ch = 0X THEN EXIT END;
 		IF at >= LEN(storage.text)-1 THEN KernelIO.ErrorLine("kernelcli: command too long"); RETURN FALSE END;
-		INC(at);
 		IF (ch = 0AX) OR (ch = 0DX) THEN KernelIO.ErrorLine("kernelcli: expected a single line"); RETURN FALSE END;
 		IF storage.background THEN
 			IF (ch # ' ') & (ch # 09X) THEN KernelIO.ErrorLine("kernelcli: expected end of line after &"); RETURN FALSE END
@@ -98,20 +104,21 @@ BEGIN
 				END;
 				pending := ch;
 				IF ch = '>' THEN
-					SYSTEM.GET(line+at,peek); IF peek = '>' THEN
-						IF at >= LEN(storage.text)-1 THEN KernelIO.ErrorLine("kernelcli: command too long"); RETURN FALSE END;
+					SYSTEM.GET(line+at+1,peek); IF peek = '>' THEN
+						IF at+1 >= LEN(storage.text)-1 THEN KernelIO.ErrorLine("kernelcli: command too long"); RETURN FALSE END;
 						INC(at); files.append := TRUE
 					END
 				END
 			END
 		ELSE
-			IF start < 0 THEN start := out END;
+			IF start < 0 THEN start := out; rawStart := at END;
 			IF (quote # 0X) & (ch = quote) THEN quote := 0X
 			ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch
 			ELSIF (quote = 0X) & (ch = ';') THEN
 				KernelIO.ErrorLine("kernelcli: unsupported command operator"); RETURN FALSE
 			ELSE storage.text[out] := ch; INC(out) END
-		END
+		END;
+		INC(at)
 	END;
 	IF quote # 0X THEN KernelIO.ErrorLine("kernelcli: unterminated quote"); RETURN FALSE END;
 	IF ~Finish() THEN RETURN FALSE END;

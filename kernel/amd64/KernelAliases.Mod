@@ -6,7 +6,7 @@ IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, List := Kernel
 CONST Limit = 64;
 TYPE Name = ARRAY 128 OF CHAR;
 	Entry = RECORD name: Name; value: ARRAY 4096 OF CHAR; parsed: Cmd.Storage END;
-	Words* = ARRAY Cmd.MaxWords OF ADDRESS;
+	Words* = RECORD decoded*, raw*: ARRAY Cmd.MaxWords OF ADDRESS END;
 
 PROCEDURE Compare(CONST a,b: Name): SIGNED32;
 VAR n: SIGNED32;
@@ -108,12 +108,12 @@ TYPE
 
 		PROCEDURE ExpandStage(VAR stage: Cmd.Stage; VAR words: Words; VAR used: SIGNED32; limited: BOOLEAN): BOOLEAN;
 		VAR chain: ARRAY Limit OF SIGNED32; depth,slot,i,j,first: SIGNED32;
-			name: ADDRESS; seen: SET64; args: Args.List;
+			name: ADDRESS; seen: SET64; args,spelling: Args.List;
 		BEGIN
 				name := stage.name; seen := {}; depth := 0; slot := Find(name);
 				IF slot < 0 THEN
 					IF ~limited THEN RETURN TRUE END;
-					IF stage.args.count >= LEN(words)-used THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
+					IF stage.args.count >= LEN(words.decoded)-used THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
 					INC(used,1+SIGNED32(stage.args.count)); RETURN TRUE
 				END;
 				WHILE slot >= 0 DO
@@ -121,14 +121,18 @@ TYPE
 					INCL(seen,slot); chain[depth] := slot; INC(depth);
 					name := entries[slot].parsed.stages[0].name; slot := Find(name)
 				END;
-				IF used = LEN(words) THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
+				IF used = LEN(words.decoded) THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
 				INC(used); first := used; (* count each command name toward the line limit *)
 				FOR i := depth-1 TO -1 BY -1 DO
-					IF i < 0 THEN args := stage.args ELSE args := entries[chain[i]].parsed.stages[0].args END;
-					IF args.count > LEN(words)-used THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
-					FOR j := 0 TO SIGNED32(args.count)-1 DO words[used] := Args.Item(args,j); INC(used) END
+					IF i < 0 THEN args := stage.args; spelling := stage.spelling
+					ELSE args := entries[chain[i]].parsed.stages[0].args; spelling := entries[chain[i]].parsed.stages[0].spelling END;
+					IF args.count > LEN(words.decoded)-used THEN IO.ErrorLine("kernelcli: too many expanded words"); RETURN FALSE END;
+					FOR j := 0 TO SIGNED32(args.count)-1 DO
+						words.decoded[used] := Args.Item(args,j); words.raw[used] := Args.Item(spelling,j); INC(used)
+					END
 				END;
-				stage.name := name; Args.WordRange(words,first,used-first,stage.args);
+				stage.name := name; Args.WordRange(words.decoded,first,used-first,stage.args);
+				Args.WordRange(words.raw,first,used-first,stage.spelling);
 			RETURN TRUE
 		END ExpandStage;
 

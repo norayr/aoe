@@ -1,7 +1,7 @@
 MODULE KernelShellIO;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, IO := KernelIO, Stream := KernelStreamCopy, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, IO := KernelIO, Stream := KernelStreamCopy, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Copy*(): SIGNED64;
 BEGIN
@@ -19,6 +19,27 @@ BEGIN
 	IF (res # 0) OR (closed # 0) THEN IO.ErrorLine("System.ShowFile: copy failed"); RETURN 1 END;
 	RETURN 0
 END ShowFile;
+
+(* System.Show streams the old command-text view, not decoded arguments.
+   Shell words keep their spelling; argv words are rendered literally. *)
+PROCEDURE Show*(CONST stage: Cmd.Stage): SIGNED64;
+VAR word: ADDRESS; i,n: SIGNED64; ch: CHAR; res: SIGNED64;
+BEGIN
+	FOR i := 0 TO stage.args.count-1 DO
+		IF IO.WriteAll(1," ",1) # 0 THEN RETURN 1 END;
+		word := Args.Item(stage.spelling,i); IF word = 0 THEN word := Args.Item(stage.args,i) END;
+		n := 0; SYSTEM.GET(word,ch); WHILE ch # 0X DO INC(n); SYSTEM.GET(word+n,ch) END;
+		IF n > 0 THEN
+			REPEAT res := Sys.Call3(1,1,word,n) UNTIL res # -4;
+			WHILE (res > 0) & (res < n) DO
+				INC(word,res); DEC(n,res); REPEAT res := Sys.Call3(1,1,word,n) UNTIL res # -4
+			END;
+			IF res # n THEN RETURN 1 END
+		END
+	END;
+	IF stage.fromArgv & (IO.WriteAll(1," ",1) # 0) THEN RETURN 1 END;
+	RETURN 0
+END Show;
 
 PROCEDURE Ln*(): SIGNED64;
 VAR newline: ARRAY 2 OF CHAR;

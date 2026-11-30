@@ -63,7 +63,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			p := ADDRESS OF text[0]; IF Args.Matches(p,B.Copy) OR Args.Matches(p,B.WC) OR Args.Matches(p,B.Inspect) OR
 				Args.Matches(p,B.Check) OR Args.Matches(p,B.Relocate) OR Args.Matches(p,B.Run) OR
 				Args.Matches(p,B.ShellCopy) OR Args.Matches(p,B.ShellHelp) OR Args.Matches(p,B.ShellVersion) OR Args.Matches(p,B.ShellClear) OR
-				Args.Matches(p,B.ShowFile) OR Args.Matches(p,B.Ln) THEN RETURN TRUE END;
+			Args.Matches(p,B.ShowFile) OR Args.Matches(p,B.Show) OR Args.Matches(p,B.Ln) THEN RETURN TRUE END;
 			RETURN Offer(text)
 		END ProcedureName;
 
@@ -112,7 +112,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 					~Offer("Shell.Source") OR ~Offer("Shell.Wait") OR ~Offer("Shell.Alias") OR ~Offer("Shell.Unalias") OR
 					~Offer("Shell.LoadAliases") OR ~Offer("Shell.SaveAliases") OR ~Offer("Shell.Start") OR ~Offer("Shell.RunFile") OR
 					~Offer(B.ShellCopy) OR ~Offer(B.ShellHelp) OR ~Offer(B.ShellVersion) OR ~Offer(B.ShellClear) OR
-					~Offer(B.ShowFile) OR ~Offer(B.Ln) THEN RETURN FALSE END
+					~Offer(B.ShowFile) OR ~Offer(B.Show) OR ~Offer(B.Ln) THEN RETURN FALSE END
 			END;
 			IF ~file & (aliases # NIL) & ~aliases.Names(Offer) THEN RETURN FALSE END;
 			IF matches > 1 THEN RETURN IO.WriteLine(1,"") = 0 END;

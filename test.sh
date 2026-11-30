@@ -731,6 +731,9 @@ echo 'PASS: redirecting kernel command input and output, truncation, append and 
 printf 'file contents\n' > 'shared shell input'
 cat > shared.Tool <<'SCRIPT'
 System.ShowFile "shared shell input" | Shell.Copy
+alias say='System.Show "two words"'
+say '' "quoted|operator<&>" > "shared shell output"
+System.ShowFile "shared shell output"
 System.Ln
 Shell.Version
 Shell.Clear
@@ -739,6 +742,10 @@ run "$runner" < shared.Tool
 cp "$tmp/output" hosted-output
 run ./kernelcli < shared.Tool
 cmp hosted-output "$tmp/output" || fail 'shared shell commands produced different bytes'
+run "$runner" System.Show 'two words' '' 'x|y'
+cp "$tmp/output" hosted-output
+run ./kernelcli System.Show 'two words' '' 'x|y'
+cmp hosted-output "$tmp/output" || fail 'direct System.Show changed argument text'
 run ./kernelcli -c 'Shell.Help'
 contains 'usage: kernelcli'
 reject ./kernelcli System.ShowFile no-such-input

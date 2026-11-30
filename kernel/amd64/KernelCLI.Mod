@@ -1,11 +1,13 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Shell := KernelShellSession, KernelObjectPaths,
+IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Cmd := KernelCommandLine, Shell := KernelShellSession, KernelObjectPaths,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls;
 
-PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
+PROCEDURE Dispatch(CONST stage: Cmd.Stage): SIGNED64;
+VAR name: ADDRESS; operands: Args.List;
 BEGIN
+	name := stage.name; operands := stage.args;
 	IF ((Args.Matches(name,"--help") OR Args.Matches(name,"-h")) & (operands.count = 0)) OR
 		Args.Matches(name,"help") OR Args.Matches(name,B.ShellHelp) THEN
 		IF (KernelIO.WriteLine(1, "usage: kernelcli KernelCopy.Run [file|-]") # 0) OR
@@ -37,6 +39,7 @@ BEGIN
 	ELSIF Args.Matches(name,B.Run) THEN RETURN KernelObjects.Run(operands)
 	ELSIF Args.Matches(name,B.ShellCopy) THEN RETURN KernelShellIO.Copy()
 	ELSIF Args.Matches(name,B.ShowFile) THEN RETURN KernelShellIO.ShowFile(operands)
+	ELSIF Args.Matches(name,B.Show) THEN RETURN KernelShellIO.Show(stage)
 	ELSIF Args.Matches(name,B.Ln) THEN RETURN KernelShellIO.Ln()
 	ELSIF Args.Matches(name,"clear") OR Args.Matches(name,B.ShellClear) THEN RETURN KernelShellIO.Clear()
 	ELSIF Args.Matches(name,"version") OR Args.Matches(name,B.ShellVersion) THEN RETURN KernelShellIO.Version()

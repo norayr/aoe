@@ -167,7 +167,8 @@ END Control;
 PROCEDURE Invoke*(VAR s: Session; dispatch: Pipeline.Dispatch; name: ADDRESS; CONST args: Args.List): SIGNED64;
 VAR stage: Cmd.Stage; words: Aliases.Words; quit: BOOLEAN;
 BEGIN
-	stage.name := name; stage.args := args; stage.files.input := 0; stage.files.output := 0; stage.files.append := FALSE;
+	stage.name := name; stage.args := args; Args.WordRange(words.raw,0,0,stage.spelling); stage.fromArgv := TRUE;
+	stage.files.input := 0; stage.files.output := 0; stage.files.append := FALSE;
 	IF Cmd.Stateful(name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
 	IF (s.aliases # NIL) & ~s.aliases.ExpandOne(stage,words) THEN RETURN 2 END;
 	RETURN Pipeline.Invoke(dispatch,stage)

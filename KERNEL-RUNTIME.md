@@ -323,7 +323,9 @@ the outer shell. Input and output redirections on the nested shell apply
 only inside it, for example `batch < commands.Tool > output.txt`.
 
 Existing scripts can also use `Shell.Copy` to stream stdin to stdout,
-`System.ShowFile` to stream a named file, and `System.Ln` for a line break.
+`System.ShowFile` to stream a named file, `System.Show` to display the
+original argument spelling, and `System.Ln` for a line break. Typed module
+commands still receive decoded operands, not shell quotes.
 `Shell.Help`, `Shell.Clear` and `Shell.Version` are available as `help`,
 `clear` and `version` at the prompt. These commands do not load the hosted
 `Shell` or `System` modules.
