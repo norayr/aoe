@@ -416,8 +416,9 @@ reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
 contains 'unknown runtime export: KernelIO.ErrorLine'
 echo 'PASS: calling resident KernelIO from a binary-only plugin and rejecting incompatible runtime imports'
 cp "$kernelobj/KernelArguments.Sym" obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/commands/Echo.Mod"
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/echo/KernelPlugin.Mod"
-cp obj/amd64/KernelPlugin.Obj run/
+cp obj/amd64/KernelPlugin.Obj obj/amd64/Echo.Obj run/
 printf '%s\n' 'two words' '' '--' 'missing.Obj' > expected
 run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj -- 'two words' '' -- missing.Obj
 cmp expected "$tmp/output" || fail 'loaded command lost argv boundaries'
@@ -444,6 +445,43 @@ reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj --
 contains 'expected exported KernelPlugin.Command'
 if grep -Fq 'bad command initialized' "$tmp/output"; then fail 'called initializer before validating command signature'; fi
 echo 'PASS: passing borrowed operands to typed kernel commands through argv and -c'
+mkdir -p named/obj/amd64
+cp obj/amd64/Echo.Obj named/obj/amd64/
+cat > Words.Mod <<'MODULE'
+MODULE Words;
+IMPORT Args := KernelArguments, Echo, KernelIO;
+VAR status: SIGNED64;
+PROCEDURE Print*(CONST words: Args.List): SIGNED32;
+BEGIN RETURN Echo.Run(words) END Print;
+PROCEDURE Count*(CONST words: Args.List): SIGNED32;
+BEGIN RETURN SIGNED32(words.count) END Count;
+PROCEDURE Other*(): SIGNED32;
+BEGIN RETURN 0 END Other;
+BEGIN status := KernelIO.WriteLine(2,"Words initialized") END Words.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 Words.Mod
+cp obj/amd64/Words.Obj named/obj/amd64/
+cd named
+run "$plugincli" -c "Echo.Run 'two words' '' -- --kernel-abi"
+printf '%s\n' 'two words' '' -- --kernel-abi > expected
+cmp expected "$tmp/output" || fail 'named command lost parsed operands'
+run "$plugincli" Words.Print --kernel-abi
+printf '%s\n' 'Words initialized' --kernel-abi > expected
+cmp expected "$tmp/output" || fail 'named command discovery, initialization or operand forwarding failed'
+if timeout 15 "$plugincli" Words.Count one two three; then fail 'expected operand count'; else [ "$?" -eq 3 ] || fail 'named command returned wrong status'; fi
+for entry in Words.Other Words.Missing; do
+    reject "$plugincli" "$entry"; contains 'expected exported command'
+    if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi
+done
+cp obj/amd64/Words.Obj obj/amd64/Imposter.Obj
+reject "$plugincli" Imposter.Print
+contains 'command object does not offer requested module'
+for bad in '../Echo.Run' Echo..Run .Run Echo. "$(awk 'BEGIN { for (i=0;i<128;i++) printf "x" }').Run"; do
+    if timeout 15 "$plugincli" "$bad" > "$tmp/output" 2>&1; then fail 'accepted invalid command name'
+    else [ "$?" -eq 2 ] || fail 'unexpected invalid-name status'; fi
+    contains 'expected Module.Procedure'
+done
+echo 'PASS: selecting named commands from trusted amd64 objects before initialization'
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj

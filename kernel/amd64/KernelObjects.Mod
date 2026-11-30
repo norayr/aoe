@@ -12,6 +12,9 @@ BEGIN RETURN KernelSymbolCheck.Relocate(args) END Relocate;
 PROCEDURE Run*(CONST args: Args.List): SIGNED64;
 BEGIN RETURN KernelSymbolCheck.Run(args) END Run;
 
+PROCEDURE Dispatch*(name: ADDRESS; CONST operands: Args.List): SIGNED64;
+BEGIN RETURN KernelSymbolCheck.Dispatch(name,operands) END Dispatch;
+
 PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
 VAR text: ARRAY 1024 OF CHAR; hex: ARRAY 19 OF CHAR; i, digit: SIGNED32; res: SIGNED64;
 BEGIN

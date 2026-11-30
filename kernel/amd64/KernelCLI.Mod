@@ -14,6 +14,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Check [--kernel-abi] module.Obj [dependency.Obj ...]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Relocate module.Obj [dependency.Obj ...] > image.bin") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Run KernelPlugin.Obj [dependency.Obj ...] [-- [operand ...]]") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli Module.Procedure [operand ...]   (loads obj/amd64/Module.Obj)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;
@@ -28,7 +29,7 @@ BEGIN
 	ELSIF Args.Matches(name, "KernelObjects.Check") THEN RETURN KernelObjects.Check(operands)
 	ELSIF Args.Matches(name, "KernelObjects.Relocate") THEN RETURN KernelObjects.Relocate(operands)
 	ELSIF Args.Matches(name, "KernelObjects.Run") THEN RETURN KernelObjects.Run(operands)
-	ELSE KernelIO.ErrorLine("kernelcli: unknown command (see --help)"); RETURN 2 END
+	ELSE RETURN KernelObjects.Dispatch(name,operands) END
 END Main;
 
 PROCEDURE {OPENING} Start;

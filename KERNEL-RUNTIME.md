@@ -362,6 +362,7 @@ after it. The separator alone passes an empty list. As with `Run`, the
 command's result is the process exit status.
 
 ```sh
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/commands/Echo.Mod
 ../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/echo/KernelPlugin.Mod
 ./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj -- 'two words' '' last
 ```
@@ -372,6 +373,24 @@ The echo example prints one line per operand: `two words`, a blank line, then
 read each NUL-terminated word; the list and strings are read-only and valid
 only during the call. No `.Sym` files are needed at run time.
 
+### Running a command by name
+
+From `kernel/amd64` after building `cli.Tool`:
+
+```sh
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/commands/Echo.Mod
+./kernelcli Echo.Run 'two words' '' last
+```
+
+After checking built-ins, `kernelcli Module.Procedure` looks in the current
+project's **trusted** `obj/amd64/Module.Obj` and discovers imports beside it.
+The object must offer `Module`. Both name components must be simple ASCII
+identifiers of at most 127 bytes. The loader checks the named alias against
+the Fox fingerprint for an exported `(CONST args: KernelArguments.List):
+SIGNED32` procedure before initializing modules. A module can export several
+commands with that signature. Every following word is an operand, including
+`--`. The same lookup works in `-c` command lines.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
@@ -380,18 +399,17 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Discover typed commands by module and procedure name, so each command can
-   have its own identity instead of implementing `KernelPlugin.Command`.
+1. List a module's typed commands from its object without initializing it.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the
    default `aoe` name only after the new runner can run the CLI suite and rebuild
    itself; keep the working hosted bootstrap available as `aoe-libc` then.
 
-Target objects and runtime exports must match the target CPU. `qemu-x86_64
-./kernelcli KernelObjects.Inspect < obj/amd64/KernelWC.Obj` exercises today's
-amd64 image. Another CPU still needs its own Fox backend, syscall and startup
-code, thread ABI and executable layout, with its own `obj/<arch>/` directory.
+Target objects and runtime exports must match the target CPU. Test amd64
+natively; use QEMU when bringing up a different architecture. Each target
+needs a suitable compiler backend, syscall and startup code, thread ABI and
+executable layout, with its own `obj/<arch>/` directory.
 
 The eventual windowing system and running polpo inside the same process should
 build on stable runtime and service interfaces. In-process calls and shared

@@ -2,17 +2,14 @@ MODULE KernelSymbolCheck;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
-	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, KernelIO, Sys := LinuxAMD64Syscalls;
+	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, Names := KernelCommandNames, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
-	(* Fox public fingerprints for the argument-free Run and borrowed-list
-	   Command entries. Check the selected contract before initialization. *)
-	PluginRun = 01B2E670038CD9D07H; PluginCommand = 08239AA4FDEC95A2CH;
 TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 END;
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged, command: BOOLEAN;
-		pluginSlot: SIGNED32; init: I.Initializer;
+		pluginSlot: SIGNED32; init: I.Initializer; target: Names.Target;
 		runImage: I.Image; (* only Run may bind resident symbols *)
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
@@ -72,11 +69,9 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 				IF H.SegmentIs(h,name[1],"@Body") THEN init.body := slot
 				ELSIF H.SegmentIs(h,name[1],"@BodyStub") THEN init.stub := slot END
 			END;
-			IF (kind = S.Alias) & H.SegmentIs(h,name[0],"KernelPlugin") & (name[1] >= 0) & (name[2] = -1) &
-				(h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
-				IF command THEN
-					IF (fp = PluginCommand) & H.SegmentIs(h,name[1],"Command") THEN pluginSlot := slot END
-				ELSIF (fp = PluginRun) & H.SegmentIs(h,name[1],"Run") THEN pluginSlot := slot END
+			IF (runImage # NIL) & (kind = S.Alias) & (fp = target.fingerprint) & H.SegmentIs(h,name[0],target.module) &
+				H.SegmentIs(h,name[1],target.proc) & (name[2] = -1) & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
+				pluginSlot := slot
 			END;
 			IF kind = S.Reference THEN
 				IF fp # 0 THEN
@@ -103,7 +98,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Complete;
 	END Table;
 
-PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN): SIGNED64;
+PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN; named: ADDRESS): SIGNED64;
 VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed: SIGNED64;
 	ok, strict, discover: BOOLEAN; status: SIGNED32; q: Imports.Queue; path: ADDRESS;
 	index, expected, n: SIGNED32; order: Imports.Order;
@@ -116,17 +111,22 @@ BEGIN
 	table.strict := strict OR (image # NIL);
 	table.pluginSlot := -1;
 	files := args.count; operands := args;
-	IF invoke THEN
+	IF named # 0 THEN
+		IF ~Names.Parse(named,table.target) THEN KernelIO.ErrorLine("kernelcli: unknown command (expected Module.Procedure)"); RETURN 2 END;
+		files := 1; table.command := TRUE
+	ELSIF invoke THEN
 		(* Only the prefix before the first -- is a list of object files. *)
 		WHILE (operands.count > 0) & ~Args.Matches(Args.Item(operands,0),"--") DO Args.SkipFirst(operands) END;
 		files := args.count-operands.count; table.command := operands.count > 0;
-		IF table.command THEN Args.SkipFirst(operands) END
+		IF table.command THEN Args.SkipFirst(operands) END;
+		Names.Plugin(table.command,table.target)
 	END;
 	IF files = first THEN KernelIO.ErrorLine("expected one or more object filenames"); RETURN 2 END;
 	discover := invoke & (files = 1);
 	IF invoke THEN
 		table.runImage := image;
-		path := 0; IF discover THEN path := Args.Item(args,0) END;
+		path := 0;
+		IF named # 0 THEN path := ADDRESS OF table.target.path[0] ELSIF discover THEN path := Args.Item(args,0) END;
 		IF ~Imports.Init(q,path) THEN RETURN 1 END
 	END;
 	i := first;
@@ -135,11 +135,16 @@ BEGIN
 		IF path = 0 THEN KernelIO.ErrorLine("object path too long"); RETURN 1 END;
 		REPEAT fd := Sys.Call6(257,-100,path,0,0,0,0) UNTIL fd # -4;
 		IF fd < 0 THEN
+			IF (named # 0) & (i = 0) & (fd = -2) THEN KernelIO.ErrorLine("kernelcli: unknown command; cannot find:"); KernelIO.ErrorLine(table.target.path); RETURN 2 END;
 			IF discover THEN Imports.Missing(q,SIGNED32(i)) ELSE KernelIO.ErrorLine("cannot open object file") END;
 			RETURN 1
 		END;
 		table.tagged := FALSE; table.init.body := -1; table.init.stub := -1;
 		H.Open(r,SIGNED32(fd)); ok := H.Read(r,h);
+		IF ok & (named # 0) & (i = 0) THEN
+			ok := (h.offers.count = 1) & H.SegmentIs(h,h.offers.entry[0][0],table.target.module);
+			IF ~ok THEN KernelIO.ErrorLine("command object does not offer requested module") END
+		END;
 		IF ok & invoke THEN
 			expected := -1; IF discover THEN expected := SIGNED32(i) END;
 			ok := Imports.Record(q,expected,h,index); IF discover THEN files := q.count END
@@ -154,7 +159,8 @@ BEGIN
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF invoke THEN
 		IF table.pluginSlot < 0 THEN
-			IF table.command THEN KernelIO.ErrorLine("expected exported KernelPlugin.Command(CONST args: KernelArguments.List): SIGNED32")
+			IF named # 0 THEN KernelIO.ErrorLine("expected exported command with (CONST args: KernelArguments.List): SIGNED32")
+			ELSIF table.command THEN KernelIO.ErrorLine("expected exported KernelPlugin.Command(CONST args: KernelArguments.List): SIGNED32")
 			ELSE KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32") END;
 			RETURN 1
 		END;
@@ -168,14 +174,18 @@ BEGIN
 END Process;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
-BEGIN RETURN Process(args,NIL,FALSE) END Check;
+BEGIN RETURN Process(args,NIL,FALSE,0) END Check;
 
 PROCEDURE Relocate*(CONST args: Args.List): SIGNED64;
 VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,FALSE) END Relocate;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,FALSE,0) END Relocate;
 
 PROCEDURE Run*(CONST args: Args.List): SIGNED64;
 VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,TRUE) END Run;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(args,image,TRUE,0) END Run;
+
+PROCEDURE Dispatch*(name: ADDRESS; CONST operands: Args.List): SIGNED64;
+VAR image: I.Image;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(operands,image,TRUE,name) END Dispatch;
 
 END KernelSymbolCheck.
