@@ -415,6 +415,35 @@ run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
 reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj
 contains 'unknown runtime export: KernelIO.ErrorLine'
 echo 'PASS: calling resident KernelIO from a binary-only plugin and rejecting incompatible runtime imports'
+cp "$kernelobj/KernelArguments.Sym" obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/echo/KernelPlugin.Mod"
+cp obj/amd64/KernelPlugin.Obj run/
+printf '%s\n' 'two words' '' '--' 'missing.Obj' > expected
+run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj -- 'two words' '' -- missing.Obj
+cmp expected "$tmp/output" || fail 'loaded command lost argv boundaries'
+run "$plugincli" -c "KernelObjects.Run run/KernelPlugin.Obj -- 'two words' '' -- missing.Obj"
+cmp expected "$tmp/output" || fail 'loaded command lost parsed word boundaries'
+run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj --
+[ ! -s "$tmp/output" ] || fail 'loaded command received extra operands'
+long=$(awk 'BEGIN { for(i=0;i<601;i++) printf "x" }')
+printf '%s\n' "$long" > expected
+run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj -- "$long"
+cmp expected "$tmp/output" || fail 'loaded echo truncated an operand'
+reject "$plugincli" KernelObjects.Run run/KernelPlugin.Obj
+contains 'expected exported KernelPlugin.Run'
+cat > KernelPlugin.Mod <<'MODULE'
+MODULE KernelPlugin;
+IMPORT KernelIO;
+VAR status: SIGNED64;
+PROCEDURE Command*(count: SIGNED64): SIGNED32;
+BEGIN RETURN SIGNED32(count) END Command;
+BEGIN status := KernelIO.WriteLine(1,"bad command initialized") END KernelPlugin.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelPlugin.Mod
+reject "$plugincli" KernelObjects.Run obj/amd64/KernelPlugin.Obj --
+contains 'expected exported KernelPlugin.Command'
+if grep -Fq 'bad command initialized' "$tmp/output"; then fail 'called initializer before validating command signature'; fi
+echo 'PASS: passing borrowed operands to typed kernel commands through argv and -c'
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj

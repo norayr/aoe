@@ -333,10 +333,10 @@ modules. Startup and termination sections are unsupported.
 
 ### Calling the runner's I/O from a plugin
 
-`KernelObjects.Run` treats `KernelIO` as already loaded. The first resident
-export is `KernelIO.WriteLine(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64`.
+`KernelObjects.Run` treats `KernelIO` and `KernelArguments` as already loaded.
+It exposes `KernelIO.WriteLine`, `KernelIO.WriteAll` and `KernelArguments.Item`.
 The loader checks the exact Fox fingerprint on **each** reference before any
-module body runs. A name-only reference, another `KernelIO` symbol or an
+module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
 resolve only against their input files.
 
@@ -353,6 +353,25 @@ Fox needs the kernel interfaces at compile time; at run time the hello plugin
 needs just `KernelPlugin.Obj` and `kernelcli`. Its call goes directly to the
 procedure linked into the runner.
 
+### Passing operands to a loaded command
+
+With a `--` separator, `KernelObjects.Run` calls the fingerprint-checked
+`KernelPlugin.Command*(CONST args: KernelArguments.List): SIGNED32` instead
+of `KernelPlugin.Run`. Put object paths before `--` and command operands
+after it. The separator alone passes an empty list. As with `Run`, the
+command's result is the process exit status.
+
+```sh
+../../aoe Compiler.Compile -p=KernelAMD64 ../../examples/plugin/echo/KernelPlugin.Mod
+./kernelcli KernelObjects.Run obj/amd64/KernelPlugin.Obj -- 'two words' '' last
+```
+
+The echo example prints one line per operand: `two words`, a blank line, then
+`last`. The list borrows Linux argv strings, or the parser's word storage for
+`kernelcli -c`. Use `args.count` and `KernelArguments.Item(args,index)` to
+read each NUL-terminated word; the list and strings are read-only and valid
+only during the call. No `.Sym` files are needed at run time.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
@@ -361,8 +380,8 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Generalize the fixed `KernelPlugin.Run` entry into a typed command interface
-   that accepts operands from `kernelcli`.
+1. Discover typed commands by module and procedure name, so each command can
+   have its own identity instead of implementing `KernelPlugin.Command`.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

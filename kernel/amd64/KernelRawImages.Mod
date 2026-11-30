@@ -1,7 +1,7 @@
 MODULE KernelRawImages;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
@@ -99,10 +99,11 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 
 		(* One synchronous, trusted call. Reserve low addresses for Fox absolute32
 		   relocations; the kernel chooses the actual base without MAP_FIXED. *)
-		PROCEDURE Invoke*(slot: SIGNED32; CONST plan: ARRAY OF Initializer; modules: SIGNED32; VAR status: SIGNED32): BOOLEAN;
-		TYPE Run = PROCEDURE(): SIGNED32; Init = PROCEDURE;
+		PROCEDURE Invoke*(slot: SIGNED32; CONST plan: ARRAY OF Initializer; modules: SIGNED32; command: BOOLEAN;
+			CONST operands: Args.List; VAR status: SIGNED32): BOOLEAN;
+		TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
-			call: Run; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
+			call: Run; dispatch: Command; address: ADDRESS; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
 		BEGIN
 			entry := location[slot].section;
 			IF (blocks[entry].kind # 4) OR (location[slot].offset >= blocks[entry].size) THEN RETURN FALSE END;
@@ -145,8 +146,9 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 							init := SYSTEM.VAL(Init,base+blocks[location[plan[i].body].section].target); init()
 						END
 					END;
-					call := SYSTEM.VAL(Run,base+blocks[entry].target+location[slot].offset);
-					status := call()
+					address := base+blocks[entry].target+location[slot].offset;
+					IF command THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
+					ELSE call := SYSTEM.VAL(Run,address); status := call() END
 				END
 			END;
 			RETURN (Sys.Call3(11,base,pos,0) = 0) & ok
