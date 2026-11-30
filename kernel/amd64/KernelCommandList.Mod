@@ -2,23 +2,34 @@ MODULE KernelCommandList;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelCommandNames,
-	KernelIO, Sys := LinuxAMD64Syscalls;
+	Dir := LinuxAMD64Directories, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Keep pool indices until the last section and the ABI marker have been
    checked. A truncated object must not produce a plausible partial list. *)
 TYPE Catalog = OBJECT
-	VAR procedures: ARRAY 2048 OF SIGNED32; count: SIGNED32; tagged: BOOLEAN;
+	VAR procedures: ARRAY 2048 OF SIGNED32; count: SIGNED32; tagged, probing: BOOLEAN;
 	PROCEDURE Visit(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
 	VAR text: ARRAY 256 OF CHAR; candidate: Names.Target;
 	BEGIN
-		IF ~S.CheckMarker(kind,h,name,tagged) THEN KernelIO.ErrorLine("incompatible kernel ABI marker"); RETURN -1 END;
+		IF ~S.CheckMarker(kind,h,name,tagged) THEN
+			IF ~probing THEN KernelIO.ErrorLine("incompatible kernel ABI marker") END; RETURN -1
+		END;
 		IF (kind = S.CodeAlias) & (name[0] = h.offers.entry[0][0]) & (name[1] >= 0) & (name[2] = -1) &
 			H.Format(h,name,text) & Names.Parse(ADDRESS OF text[0],candidate) & (fp = candidate.fingerprint) THEN
-			IF count = LEN(procedures) THEN KernelIO.ErrorLine("command list limit exceeded"); RETURN -1 END;
-			procedures[count] := name[1]; INC(count)
+			IF probing THEN count := 1 (* only need to know whether a command exists *)
+			ELSE
+				IF count = LEN(procedures) THEN KernelIO.ErrorLine("command list limit exceeded"); RETURN -1 END;
+				procedures[count] := name[1]; INC(count)
+			END
 		END;
 		RETURN 0
 	END Visit;
+	PROCEDURE Read(fd: SIGNED32; CONST target: Names.Target; VAR h: H.Header; probe: BOOLEAN): BOOLEAN;
+	VAR r: H.Reader;
+	BEGIN
+		count := 0; tagged := FALSE; probing := probe; H.Open(r,fd);
+		RETURN H.Read(r,h) & H.Offers(h,target.module) & S.Read(r,h,Visit,NIL)
+	END Read;
 	PROCEDURE Print(CONST h: H.Header): BOOLEAN;
 	VAR i: SIGNED32; text: ARRAY 256 OF CHAR; name: H.Name;
 	BEGIN
@@ -32,7 +43,7 @@ TYPE Catalog = OBJECT
 END Catalog;
 
 PROCEDURE List*(CONST target: Names.Target): SIGNED64;
-VAR r: H.Reader; h: H.Header; fd, closed: SIGNED64; catalog: Catalog; ok: BOOLEAN;
+VAR h: H.Header; fd, closed: SIGNED64; catalog: Catalog; ok: BOOLEAN;
 BEGIN
 	NEW(catalog); IF catalog = NIL THEN RETURN 1 END;
 	REPEAT fd := Sys.Call6(257,-100,ADDRESS OF target.path[0],0,0,0,0) UNTIL fd # -4;
@@ -40,12 +51,54 @@ BEGIN
 		KernelIO.ErrorLine("kernelcli: cannot open module for listing:"); KernelIO.ErrorLine(target.path);
 		IF fd = -2 THEN RETURN 2 ELSE RETURN 1 END
 	END;
-	H.Open(r,SIGNED32(fd)); ok := H.Read(r,h) & H.Offers(h,target.module) & S.Read(r,h,catalog.Visit,NIL);
+	ok := catalog.Read(SIGNED32(fd),target,h,FALSE);
 	closed := Sys.Call3(3,fd,0,0);
 	IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("cannot read command list for requested module"); RETURN 1 END;
 	IF ~catalog.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END;
 	IF ~catalog.Print(h) THEN RETURN 1 END;
 	RETURN 0
 END List;
+
+PROCEDURE ObjectName(VAR file: Dir.Filename; VAR target: Names.Target): BOOLEAN;
+VAR n: SIGNED32; ok: BOOLEAN;
+BEGIN
+	n := 0; WHILE file[n] # 0X DO INC(n) END;
+	IF (n < 5) OR (file[n-4] # '.') OR (file[n-3] # 'O') OR (file[n-2] # 'b') OR (file[n-1] # 'j') THEN RETURN FALSE END;
+	file[n-4] := 0X; ok := Names.Parse(ADDRESS OF file[0],target) & (target.proc[0] = 0X); file[n-4] := '.'; RETURN ok
+END ObjectName;
+
+PROCEDURE Compare(CONST a,b: Names.Identifier): SIGNED32;
+VAR i: SIGNED32;
+BEGIN i := 0; WHILE (a[i] # 0X) & (a[i] = b[i]) DO INC(i) END; RETURN ORD(a[i])-ORD(b[i]) END Compare;
+
+PROCEDURE Modules*(): SIGNED64;
+VAR c: Dir.Cursor; file: Dir.Filename; target: Names.Target; h: H.Header; catalog: Catalog;
+	modules: ARRAY 256 OF Names.Identifier; count, i, j, next: SIGNED32; fd: SIGNED64; found: BOOLEAN;
+BEGIN
+	NEW(catalog); IF catalog = NIL THEN RETURN 1 END;
+	IF ~Dir.Open(c,Names.Directory) THEN KernelIO.ErrorLine("kernelcli: cannot open module directory:"); KernelIO.ErrorLine(Names.Directory); RETURN 1 END;
+	count := 0;
+	LOOP
+		next := Dir.Next(c,file); IF next <= 0 THEN EXIT END;
+		IF ObjectName(file,target) THEN
+			fd := Dir.OpenRegular(c,file);
+			IF fd >= 0 THEN
+				found := catalog.Read(SIGNED32(fd),target,h,TRUE) & catalog.tagged & (catalog.count > 0);
+				IF Sys.Call3(3,fd,0,0) # 0 THEN next := -1; EXIT END;
+				IF found THEN
+					i := 0; WHILE (i < count) & (Compare(modules[i],target.module) < 0) DO INC(i) END;
+					IF (i = count) OR (Compare(modules[i],target.module) # 0) THEN
+						IF count = LEN(modules) THEN KernelIO.ErrorLine("command module list limit exceeded"); next := -1; EXIT END;
+						FOR j := count TO i+1 BY -1 DO modules[j] := modules[j-1] END;
+						modules[i] := target.module; INC(count)
+					END
+				END
+			END
+		END
+	END;
+	IF ~Dir.Close(c) OR (next < 0) THEN KernelIO.ErrorLine("kernelcli: module directory scan failed"); RETURN 1 END;
+	FOR i := 0 TO count-1 DO IF KernelIO.WriteLine(1,modules[i]) # 0 THEN RETURN 1 END END;
+	RETURN 0
+END Modules;
 
 END KernelCommandList.

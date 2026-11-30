@@ -3,8 +3,8 @@ MODULE KernelCommandNames;
 
 IMPORT SYSTEM;
 
-CONST Directory = "obj/amd64/";
-TYPE Identifier = ARRAY 128 OF CHAR;
+CONST Directory* = "obj/amd64/";
+TYPE Identifier* = ARRAY 128 OF CHAR;
 	Target* = RECORD module*, proc*: Identifier; path*: ARRAY 144 OF CHAR; fingerprint*: SIGNED64 END;
 
 (* The v8 alias fingerprint includes the fully qualified name. Compute the

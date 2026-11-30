@@ -404,6 +404,13 @@ the entire object. A module with no matching commands produces no output.
 No `.Sym`, imports or module initialization are needed; a listed command may
 still have a missing dependency when invoked.
 
+Use `./kernelcli --modules` to find module names before inspecting one. It
+scans the current project's `obj/amd64/` directory, printing names in ASCII
+order (up to 256 matching modules). Only readable regular `Name.Obj` files
+that offer `Name`, match the kernel ABI and contain a typed command are
+listed. Symbolic links and special files are skipped. Like a single-module
+listing, the scan neither resolves imports nor executes module code.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
@@ -412,7 +419,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. List installed command modules in `obj/amd64/` for CLI discovery.
+1. Use the command discovery interface for interactive command completion.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

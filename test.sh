@@ -497,6 +497,21 @@ reject sh -c 'exec "$1" Words > listed' sh "$plugincli"
 contains 'incompatible kernel ABI marker'
 [ ! -s listed ] || fail 'listed commands from an incompatible ABI'
 echo 'PASS: listing typed commands from the module object alone without initializer side effects'
+mkfifo obj/amd64/Pipe.Obj
+mkdir obj/amd64/Dir.Obj
+ln -s ../absent obj/amd64/Link.Obj
+i=0; while [ "$i" -lt 180 ]; do : > "obj/amd64/Extra$i.Sym"; i=$((i+1)); done
+run "$plugincli" --modules
+[ ! -s "$tmp/output" ] || fail 'module scan advertised incompatible objects or unrelated entries'
+cp ../obj/amd64/Words.Obj obj/amd64/
+run "$plugincli" --modules
+printf 'Words\n' > expected
+cmp expected "$tmp/output" || fail 'module scan required an import or ran an initializer'
+cp ../obj/amd64/Echo.Obj "$kernelobj/KernelIO.Obj" obj/amd64/
+run "$plugincli" -c '--modules'
+printf 'Echo\nWords\n' > expected
+cmp expected "$tmp/output" || fail 'module scan lost directory entries, order or signature filtering'
+echo 'PASS: discovering command modules across directory batches from object metadata'
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj

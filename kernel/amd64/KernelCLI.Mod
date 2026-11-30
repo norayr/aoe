@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Line := KernelCommandLine, KernelCopy, KernelWC, KernelObjects, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Args := KernelArguments, Line := KernelCommandLine, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Main(): SIGNED64;
 VAR name: ADDRESS; operands: Args.List; storage: Line.Storage;
@@ -16,6 +16,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Run KernelPlugin.Obj [dependency.Obj ...] [-- [operand ...]]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Module.Procedure [operand ...]   (loads obj/amd64/Module.Obj)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Module   (lists commands without running the module)") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli --modules   (lists modules with typed commands)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;
@@ -24,7 +25,10 @@ BEGIN
 		IF ~Line.Parse(Args.At(2), storage, operands) THEN RETURN 2 END;
 		name := Args.Item(operands, 0); Args.SkipFirst(operands)
 	ELSE Args.Slice(2, operands) END;
-	IF Args.Matches(name, "KernelCopy.Run") THEN RETURN KernelCopy.Run(operands)
+	IF Args.Matches(name, "--modules") THEN
+		IF operands.count # 0 THEN KernelIO.ErrorLine("kernelcli: --modules takes no operands"); RETURN 2 END;
+		RETURN KernelCommandList.Modules()
+	ELSIF Args.Matches(name, "KernelCopy.Run") THEN RETURN KernelCopy.Run(operands)
 	ELSIF Args.Matches(name, "KernelWC.Run") THEN RETURN KernelWC.Run(operands)
 	ELSIF Args.Matches(name, "KernelObjects.Inspect") THEN RETURN KernelObjects.Inspect(operands)
 	ELSIF Args.Matches(name, "KernelObjects.Check") THEN RETURN KernelObjects.Check(operands)
