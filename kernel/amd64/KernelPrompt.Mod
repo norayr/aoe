@@ -1,7 +1,7 @@
 MODULE KernelPrompt;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Cmd := KernelCommandLine, E := KernelCommandEditor, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Args := KernelArguments, Cmd := KernelCommandLine, R := KernelRedirection, E := KernelCommandEditor, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
 TYPE Dispatch* = PROCEDURE(name: ADDRESS; CONST args: Args.List): SIGNED64;
 	(* Linux amd64 kernel termios (TCGETS/TCSETS), not libc's struct. *)
@@ -65,11 +65,14 @@ END Read;
 (* The parent contains only the editor. Each synchronous foreground command
    inherits its descriptors; exit reclaims bootstrap allocations until the
    freestanding runtime has collection. There is no exec or hosted shell. *)
-PROCEDURE Foreground(dispatch: Dispatch; name: ADDRESS; CONST args: Args.List): SIGNED64;
+PROCEDURE Foreground(dispatch: Dispatch; name: ADDRESS; CONST args: Args.List; CONST files: R.Files): SIGNED64;
 VAR pid, r: SIGNED64; status: SIGNED32;
 BEGIN
 	pid := Sys.Call3(57,0,0,0);
-	IF pid = 0 THEN Sys.ExitThread(dispatch(name,args)) END;
+	IF pid = 0 THEN
+		IF ~R.Apply(files) THEN Sys.ExitThread(1) END;
+		Sys.ExitThread(dispatch(name,args))
+	END;
 	IF pid < 0 THEN IO.ErrorLine("kernelcli: fork failed"); RETURN 1 END;
 	REPEAT r := Sys.Call6(61,pid,ADDRESS OF status,0,0,0,0) UNTIL r # -4;
 	IF r # pid THEN RETURN 1 END;
@@ -99,8 +102,10 @@ BEGIN
 				IF tty THEN editor.Remember(line) END;
 				IF Cmd.Parse(ADDRESS OF line[i],storage,args) THEN
 					name := Args.Item(args,0); Args.SkipFirst(args);
-					IF (args.count = 0) & (Args.Matches(name,"exit") OR Args.Matches(name,"quit")) THEN RETURN last END;
-					result := Foreground(dispatch,name,args)
+					IF (args.count = 0) & (Args.Matches(name,"exit") OR Args.Matches(name,"quit")) THEN
+						IF (storage.files.input = 0) & (storage.files.output = 0) THEN RETURN last END;
+						IO.ErrorLine("kernelcli: exit takes no redirections"); result := 2
+					ELSE result := Foreground(dispatch,name,args,storage.files) END
 				ELSE result := 2 END
 			END
 		END;

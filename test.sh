@@ -572,12 +572,31 @@ run ./kernelcli -c 'KernelWC.Run' < "$tmp/static/kernel/amd64/words"
 cmp "$tmp/static/kernel/amd64/expected" "$tmp/output" || fail 'kernelcli -c stole command stdin'
 reject ./kernelcli -c "KernelCopy.Run ''" < /dev/null
 contains 'cannot open input'
+printf 'abc\000xyz\n' > 'input > file'
+printf 'must be truncated even for shorter data\n' > copied
+run ./kernelcli -c 'KernelCopy.Run<"input > file">copied'
+[ ! -s "$tmp/output" ] && cmp 'input > file' copied || fail 'binary input/output redirection'
+run sh -c 'exec ./kernelcli -c "$1" <&- >&-' sh 'KernelCopy.Run >>copied <"input > file"'
+cat 'input > file' 'input > file' > expected
+cmp expected copied || fail 'append with inherited stdin/stdout closed'
+printf '%s\n' 'KernelCopy.Run > batch-output <"input > file"' 'KernelCopy.Run batch-output' > batch-input
+run ./kernelcli < batch-input
+cmp 'input > file' "$tmp/output" || fail 'batch redirections affected next command'
+reject ./kernelcli -c 'KernelCopy.Run >copied <absent-input'
+contains 'cannot redirect input'
+cmp copied expected || fail 'truncated output before opening input'
+reject ./kernelcli -c 'KernelCopy.Run > absent-dir/output'
+contains 'cannot redirect output'
 for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run | KernelWC.Run' '   ' \
+    'KernelCopy.Run >copied >>elsewhere' 'KernelCopy.Run >copied <' 'KernelCopy.Run >copied |' \
+    'KernelCopy.Run <one <two' '>copied' 'KernelCopy.Run >""' 'KernelCopy.Run >>>copied' \
     "$(awk 'BEGIN { for (i=0;i<4096;i++) printf "x" }')"; do
     if timeout 15 ./kernelcli -c "$bad" > counts 2> error; then fail 'kernelcli accepted invalid command text'
     else [ "$?" -eq 2 ] || fail 'unexpected parse error status'; fi
     [ ! -s counts ] && grep -Fq 'kernelcli:' error || fail 'kernelcli parse error diagnostic'
 done
+cmp copied expected || fail 'invalid syntax changed a redirection target'
+echo 'PASS: redirecting kernel command input and output, truncation, append and prompt isolation'
 cd "$tmp/static/kernel/amd64"
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello

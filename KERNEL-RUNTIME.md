@@ -247,12 +247,19 @@ and `-c` invocations still dispatch in the original process. The PTY test in
 ```sh
 ./kernelcli -c 'KernelCopy.Run "input file"' > output.bin
 printf 'hello aoe\n' | ./kernelcli -c 'KernelWC.Run'
+./kernelcli -c 'KernelWC.Run < "input file" >> counts.txt'
 ```
 
 Spaces and tabs separate words; single and double quotes preserve literal
 bytes, including empty operands. Adjacent quoted and unquoted fragments form
-one word. There are no escapes or substitutions. Unquoted `|`, `<`, `>`, `&`
-and `;` are rejected. Text is limited to 4095 bytes and 64 words, including
+one word. After the command name, `<` selects an input file, `>` creates or
+truncates an output file, and `>>` appends. Spaces around the operator are
+optional; quoted operators are literal. A command may have one redirection
+in each direction. The complete line is parsed before opening either file;
+input is opened first. In a prompt or batch, redirections apply only to the
+foreground command. The prompt's `exit` and `quit` take no redirections.
+There are no escapes or substitutions. Unquoted `|`, `&` and `;` are
+rejected. Text is limited to 4095 bytes and 64 argv words, including
 the command name. Parse errors return status 2 before running the command.
 Direct argv invocation retains Linux argument boundaries without these limits.
 
@@ -439,7 +446,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Add simple-command input and output redirection to the kernel shell.
+1. Connect foreground commands with streaming pipelines.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

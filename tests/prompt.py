@@ -56,6 +56,17 @@ def exercise(runner, cwd):
         expect(b'> Words.Print "nav-link dir/unique file"\x1b[K')
         os.write(master, b'\x03')
         expect(b'\n> ')
+        # Complete an adjacent redirection, then execute another command on
+        # the same terminal. Prompt and command output must not leak to file.
+        os.write(master, b'Words.Print redirected>nav-l\tuni\t')
+        expect(b'> Words.Print redirected>"nav-link dir/unique file"\x1b[K')
+        os.write(master, b'\r')
+        expect(b'\n> ')
+        with open(os.path.join(cwd, 'nav-target', 'unique file'), 'rb') as result:
+            assert result.read().splitlines() == [b'redirected']
+        os.write(master, b'Words.Print visible\r')
+        expect(b'\nvisible\r')
+        expect(b'\n> ')
         os.write(master, b'wrong\x03')
         expect(b'\n> ')
         os.write(master, b'\x04')
