@@ -214,13 +214,27 @@ From `kernel/amd64`, run `../../aoe < build.Tool` and `../../aoe < cli.Tool`.
 `kernelcli` links its command procedures into one static executable. Each
 invocation selects one by its exact module and procedure name, passes the
 remaining argv entries as operands, and returns the command's exit status.
-Only `kernelcli` is needed at runtime. With no arguments or `--help`, it lists
-the available commands. For example:
+Only `kernelcli` is needed for built-ins. Use `--help` for usage. For example:
 
 ```sh
 printf 'hello aoe\n' | ./kernelcli KernelWC.Run
 ./kernelcli KernelCopy.Run 'input file' > output.bin
 ```
+
+With no arguments, `./kernelcli` opens a `> ` prompt on a terminal. After
+compiling the `Echo` example below, type `Ec`, press Tab, type `R` and press
+Tab again: the line is now `Echo.Run`. A unique match replaces the command
+word at the cursor, preserving operands; multiple matches are displayed.
+Left/right and Home/End move the cursor, Backspace edits, Ctrl+C cancels the
+line and Ctrl+D on an empty line exits. With redirected stdin, commands are
+read one line at a time without prompts, stopping on failure.
+
+The editor uses Linux terminal ioctls and restores the original settings
+before dispatch. Submitted lines run synchronously in a forked copy of the
+runner, so exit reclaims bootstrap allocations between commands. Direct argv
+and `-c` invocations still dispatch in the original process. The PTY test in
+`tests/prompt.py` exercises the same command-completion keystrokes in hosted
+`aoe` and `kernelcli`.
 
 `-c` accepts one command as text while leaving stdin available to the command:
 
@@ -419,7 +433,8 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Use the command discovery interface for interactive command completion.
+1. Complete filenames in operand position, including quoting and directory
+   suffixes, and support history navigation as in the hosted shell.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

@@ -462,6 +462,25 @@ MODULE
 run "$runner" Compiler.Compile -p=KernelAMD64 Words.Mod
 cp obj/amd64/Words.Obj named/obj/amd64/
 cd named
+mkdir "$tmp/hosted-prompt"
+cat > "$tmp/hosted-prompt/Words.Mod" <<'MODULE'
+MODULE Words;
+IMPORT Commands;
+PROCEDURE Print*(c: Commands.Context);
+VAR word: ARRAY 128 OF CHAR;
+BEGIN IF c.arg.GetString(word) THEN c.out.String(word); c.out.Ln END END Print;
+PROCEDURE Count*(c: Commands.Context);
+BEGIN END Count;
+END Words.
+MODULE
+(cd "$tmp/hosted-prompt" && run "$runner" Compiler.Compile -p=Unix64 Words.Mod)
+run python3 "$distribution/tests/prompt.py" "$runner" "$tmp/hosted-prompt"
+run python3 "$distribution/tests/prompt.py" "$plugincli" "$PWD"
+printf 'Echo.Run "two words"\nEcho.Run second\n' > batch
+run "$plugincli" < batch
+printf 'two words\nsecond\n' > expected
+cmp expected "$tmp/output" || fail 'prompt or word splitting in kernel batch mode'
+echo 'PASS: hosted and kernel prompts handling the same completion and editing keystrokes'
 run "$plugincli" -c "Echo.Run 'two words' '' -- --kernel-abi"
 printf '%s\n' 'two words' '' -- --kernel-abi > expected
 cmp expected "$tmp/output" || fail 'named command lost parsed operands'

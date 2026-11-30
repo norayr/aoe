@@ -6,7 +6,8 @@ IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelComma
 
 (* Keep pool indices until the last section and the ABI marker have been
    checked. A truncated object must not produce a plausible partial list. *)
-TYPE Catalog = OBJECT
+TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
+	Catalog* = OBJECT
 	VAR procedures: ARRAY 2048 OF SIGNED32; count: SIGNED32; tagged, probing: BOOLEAN;
 	PROCEDURE Visit(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
 	VAR text: ARRAY 256 OF CHAR; candidate: Names.Target;
@@ -30,34 +31,41 @@ TYPE Catalog = OBJECT
 		count := 0; tagged := FALSE; probing := probe; H.Open(r,fd);
 		RETURN H.Read(r,h) & H.Offers(h,target.module) & S.Read(r,h,Visit,NIL)
 	END Read;
-	PROCEDURE Print(CONST h: H.Header): BOOLEAN;
+	PROCEDURE Emit(CONST h: H.Header; offer: Offer): BOOLEAN;
 	VAR i: SIGNED32; text: ARRAY 256 OF CHAR; name: H.Name;
 	BEGIN
 		name[0] := h.offers.entry[0][0]; name[2] := -1;
 		FOR i := 0 TO count-1 DO
 			name[1] := procedures[i];
-			IF ~H.Format(h,name,text) OR (KernelIO.WriteLine(1,text) # 0) THEN RETURN FALSE END
+			IF ~H.Format(h,name,text) OR ~offer(text) THEN RETURN FALSE END
 		END;
 		RETURN TRUE
-	END Print;
+	END Emit;
 END Catalog;
 
-PROCEDURE List*(CONST target: Names.Target): SIGNED64;
-VAR h: H.Header; fd, closed: SIGNED64; catalog: Catalog; ok: BOOLEAN;
+PROCEDURE Commands*(catalog: Catalog; CONST target: Names.Target; offer: Offer; quiet: BOOLEAN): SIGNED64;
+VAR h: H.Header; fd, closed, flags: SIGNED64; ok: BOOLEAN;
 BEGIN
-	NEW(catalog); IF catalog = NIL THEN RETURN 1 END;
-	REPEAT fd := Sys.Call6(257,-100,ADDRESS OF target.path[0],0,0,0,0) UNTIL fd # -4;
+	flags := 0; IF quiet THEN flags := 20800H END; (* O_NOFOLLOW | O_NONBLOCK for completion *)
+	REPEAT fd := Sys.Call6(257,-100,ADDRESS OF target.path[0],flags,0,0,0) UNTIL fd # -4;
 	IF fd < 0 THEN
-		KernelIO.ErrorLine("kernelcli: cannot open module for listing:"); KernelIO.ErrorLine(target.path);
+		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module for listing:"); KernelIO.ErrorLine(target.path) END;
 		IF fd = -2 THEN RETURN 2 ELSE RETURN 1 END
 	END;
 	ok := catalog.Read(SIGNED32(fd),target,h,FALSE);
 	closed := Sys.Call3(3,fd,0,0);
-	IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("cannot read command list for requested module"); RETURN 1 END;
-	IF ~catalog.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END;
-	IF ~catalog.Print(h) THEN RETURN 1 END;
+	IF ~ok OR (closed # 0) THEN IF ~quiet THEN KernelIO.ErrorLine("cannot read command list for requested module") END; RETURN 1 END;
+	IF ~catalog.tagged THEN IF ~quiet THEN KernelIO.ErrorLine("missing kernel ABI marker") END; RETURN 1 END;
+	IF ~catalog.Emit(h,offer) THEN RETURN 1 END;
 	RETURN 0
-END List;
+END Commands;
+
+PROCEDURE Print(CONST text: ARRAY OF CHAR): BOOLEAN;
+BEGIN RETURN KernelIO.WriteLine(1,text) = 0 END Print;
+
+PROCEDURE List*(CONST target: Names.Target): SIGNED64;
+VAR catalog: Catalog;
+BEGIN NEW(catalog); IF catalog = NIL THEN RETURN 1 END; RETURN Commands(catalog,target,Print,FALSE) END List;
 
 PROCEDURE ObjectName(VAR file: Dir.Filename; VAR target: Names.Target): BOOLEAN;
 VAR n: SIGNED32; ok: BOOLEAN;
@@ -71,12 +79,13 @@ PROCEDURE Compare(CONST a,b: Names.Identifier): SIGNED32;
 VAR i: SIGNED32;
 BEGIN i := 0; WHILE (a[i] # 0X) & (a[i] = b[i]) DO INC(i) END; RETURN ORD(a[i])-ORD(b[i]) END Compare;
 
-PROCEDURE Modules*(): SIGNED64;
-VAR c: Dir.Cursor; file: Dir.Filename; target: Names.Target; h: H.Header; catalog: Catalog;
+PROCEDURE ModuleNames*(catalog: Catalog; offer: Offer; quiet: BOOLEAN): SIGNED64;
+VAR c: Dir.Cursor; file: Dir.Filename; target: Names.Target; h: H.Header;
 	modules: ARRAY 256 OF Names.Identifier; count, i, j, next: SIGNED32; fd: SIGNED64; found: BOOLEAN;
 BEGIN
-	NEW(catalog); IF catalog = NIL THEN RETURN 1 END;
-	IF ~Dir.Open(c,Names.Directory) THEN KernelIO.ErrorLine("kernelcli: cannot open module directory:"); KernelIO.ErrorLine(Names.Directory); RETURN 1 END;
+	IF ~Dir.Open(c,Names.Directory) THEN
+		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module directory:"); KernelIO.ErrorLine(Names.Directory) END; RETURN 1
+	END;
 	count := 0;
 	LOOP
 		next := Dir.Next(c,file); IF next <= 0 THEN EXIT END;
@@ -97,8 +106,12 @@ BEGIN
 		END
 	END;
 	IF ~Dir.Close(c) OR (next < 0) THEN KernelIO.ErrorLine("kernelcli: module directory scan failed"); RETURN 1 END;
-	FOR i := 0 TO count-1 DO IF KernelIO.WriteLine(1,modules[i]) # 0 THEN RETURN 1 END END;
+	FOR i := 0 TO count-1 DO IF ~offer(modules[i]) THEN RETURN 1 END END;
 	RETURN 0
-END Modules;
+END ModuleNames;
+
+PROCEDURE Modules*(): SIGNED64;
+VAR catalog: Catalog;
+BEGIN NEW(catalog); IF catalog = NIL THEN RETURN 1 END; RETURN ModuleNames(catalog,Print,FALSE) END Modules;
 
 END KernelCommandList.
