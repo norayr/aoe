@@ -47,25 +47,17 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			RETURN TRUE
 		END Offer;
 
-		PROCEDURE Module(CONST name: ARRAY OF CHAR): BOOLEAN;
+		PROCEDURE AddModule(CONST name: ARRAY OF CHAR): BOOLEAN;
 		VAR value: ARRAY 130 OF CHAR; i: SIGNED32;
 		BEGIN
-			IF Args.Matches(ADDRESS OF name[0],"KernelCopy") OR Args.Matches(ADDRESS OF name[0],"KernelObjects") OR
-				Args.Matches(ADDRESS OF name[0],"KernelWC") OR Args.Matches(ADDRESS OF name[0],"Shell") OR
-				Args.Matches(ADDRESS OF name[0],"System") THEN RETURN TRUE END;
 			i := 0; WHILE name[i] # 0X DO value[i] := name[i]; INC(i) END;
 			value[i] := '.'; value[i+1] := 0X; RETURN Offer(value)
-		END Module;
+		END AddModule;
 
-		PROCEDURE ProcedureName(CONST text: ARRAY OF CHAR): BOOLEAN;
-		VAR p: ADDRESS;
+		PROCEDURE ObjectModule(CONST name: ARRAY OF CHAR): BOOLEAN;
 		BEGIN
-			p := ADDRESS OF text[0]; IF Args.Matches(p,B.Copy) OR Args.Matches(p,B.WC) OR Args.Matches(p,B.Inspect) OR
-				Args.Matches(p,B.Check) OR Args.Matches(p,B.Relocate) OR Args.Matches(p,B.Run) OR
-				Args.Matches(p,B.ShellCopy) OR Args.Matches(p,B.ShellHelp) OR Args.Matches(p,B.ShellVersion) OR Args.Matches(p,B.ShellClear) OR
-			Args.Matches(p,B.ShowFile) OR Args.Matches(p,B.Show) OR Args.Matches(p,B.Ln) THEN RETURN TRUE END;
-			RETURN Offer(text)
-		END ProcedureName;
+			RETURN B.IsModule(ADDRESS OF name[0]) OR AddModule(name)
+		END ObjectModule;
 
 		(* Find the raw word range but collect its unquoted prefix up to the
 		   cursor. Quoted and unquoted fragments are one operand in -c too. *)
@@ -93,26 +85,21 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 		END Token;
 
 		PROCEDURE Complete*(VAR line: Line; VAR len, cursor: SIGNED32; aliases: Aliases.Table): BOOLEAN;
-			VAR start, end, i, dot, shift, back: SIGNED32; target: Names.Target; result: SIGNED64; file,dir,module: BOOLEAN; quote,ch: CHAR;
+		VAR start, end, i, dot, shift, back: SIGNED32; target: Names.Target; result: SIGNED64; file,dir,module: BOOLEAN; quote,ch: CHAR;
 		BEGIN
 			Token(line,cursor,start,end,file); matches := 0; back := 0;
 			dot := -1; i := 0; WHILE prefix[i] # 0X DO IF prefix[i] = '.' THEN dot := i END; INC(i) END;
 			IF file THEN IF ~Paths.Paths(prefix,Offer) THEN RETURN FALSE END
 			ELSIF catalog = NIL THEN RETURN TRUE
 			ELSIF dot < 0 THEN
-				result := List.ModuleNames(catalog,Module,TRUE);
-				IF ~Offer("KernelCopy.") OR ~Offer("KernelObjects.") OR ~Offer("KernelWC.") OR ~Offer("exit") OR ~Offer("quit") OR
-					~Offer("wait") OR ~Offer("batch") OR ~Offer("alias") OR ~Offer("unalias") OR ~Offer("loadalias") OR ~Offer("savealias") OR ~Offer("source") OR ~Offer("Shell.") OR
-					~Offer("System.") OR ~Offer("help") OR ~Offer("clear") OR ~Offer("version") OR ~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
+				result := List.ModuleNames(catalog,ObjectModule,TRUE);
+				IF ~B.Modules(AddModule) OR ~Offer("exit") OR ~Offer("quit") OR ~Offer("wait") OR ~Offer("batch") OR
+					~Offer("alias") OR ~Offer("unalias") OR ~Offer("loadalias") OR ~Offer("savealias") OR ~Offer("source") OR
+					~Offer("help") OR ~Offer("clear") OR ~Offer("version") OR ~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
 			ELSE
 				prefix[dot] := 0X;
 				module := Names.Parse(ADDRESS OF prefix[0],target) & (target.proc[0] = 0X);
-				prefix[dot] := '.'; IF module THEN result := List.Commands(catalog,target,ProcedureName,TRUE) END;
-				IF ~Offer(B.Copy) OR ~Offer(B.WC) OR ~Offer(B.Inspect) OR ~Offer(B.Check) OR ~Offer(B.Relocate) OR ~Offer(B.Run) OR
-					~Offer("Shell.Source") OR ~Offer("Shell.Wait") OR ~Offer("Shell.Alias") OR ~Offer("Shell.Unalias") OR
-					~Offer("Shell.LoadAliases") OR ~Offer("Shell.SaveAliases") OR ~Offer("Shell.Start") OR ~Offer("Shell.RunFile") OR
-					~Offer(B.ShellCopy) OR ~Offer(B.ShellHelp) OR ~Offer(B.ShellVersion) OR ~Offer(B.ShellClear) OR
-					~Offer(B.ShowFile) OR ~Offer(B.Show) OR ~Offer(B.Ln) THEN RETURN FALSE END
+				prefix[dot] := '.'; IF module THEN result := List.Commands(catalog,target,Offer,TRUE) END
 			END;
 			IF ~file & (aliases # NIL) & ~aliases.Names(Offer) THEN RETURN FALSE END;
 			IF matches > 1 THEN RETURN IO.WriteLine(1,"") = 0 END;

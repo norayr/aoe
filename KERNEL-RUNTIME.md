@@ -328,7 +328,9 @@ original argument spelling, and `System.Ln` for a line break. Typed module
 commands still receive decoded operands, not shell quotes.
 `Shell.Help`, `Shell.Clear` and `Shell.Version` are available as `help`,
 `clear` and `version` at the prompt. These commands do not load the hosted
-`Shell` or `System` modules.
+`Shell` or `System` modules. `kernelcli Shell` and `kernelcli System` list
+the available built-ins even without their `.Obj` files; completion uses
+the same inventory.
 
 ## Moving from static dispatch to loadable modules
 

@@ -1,7 +1,7 @@
 MODULE KernelCommandLine;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, R := KernelRedirection, KernelIO;
+IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, R := KernelRedirection, KernelIO;
 
 CONST MaxStages* = 16; MaxWords* = 64;
 (* spelling parallels args for commands that read the original shell text.
@@ -16,28 +16,28 @@ PROCEDURE IsExit*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"exit") OR Args.Matches(name,"quit") END IsExit;
 
 PROCEDURE IsWait*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"wait") OR Args.Matches(name,"Shell.Wait") END IsWait;
+BEGIN RETURN Args.Matches(name,"wait") OR Args.Matches(name,B.Wait) END IsWait;
 
 PROCEDURE IsSource*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"Shell.Source") OR Args.Matches(name,"source") END IsSource;
+BEGIN RETURN Args.Matches(name,B.Source) OR Args.Matches(name,"source") END IsSource;
 
 PROCEDURE IsBatch*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"batch") OR Args.Matches(name,"Shell.Start") END IsBatch;
+BEGIN RETURN Args.Matches(name,"batch") OR Args.Matches(name,B.Start) END IsBatch;
 
 PROCEDURE IsRunFile*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"Shell.RunFile") END IsRunFile;
+BEGIN RETURN Args.Matches(name,B.RunFile) END IsRunFile;
 
 PROCEDURE IsAlias*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"alias") OR Args.Matches(name,"Shell.Alias") END IsAlias;
+BEGIN RETURN Args.Matches(name,"alias") OR Args.Matches(name,B.Alias) END IsAlias;
 
 PROCEDURE IsUnalias*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"unalias") OR Args.Matches(name,"Shell.Unalias") END IsUnalias;
+BEGIN RETURN Args.Matches(name,"unalias") OR Args.Matches(name,B.Unalias) END IsUnalias;
 
 PROCEDURE IsLoad*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"loadalias") OR Args.Matches(name,"Shell.LoadAliases") END IsLoad;
+BEGIN RETURN Args.Matches(name,"loadalias") OR Args.Matches(name,B.LoadAliases) END IsLoad;
 
 PROCEDURE IsSave*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN Args.Matches(name,"savealias") OR Args.Matches(name,"Shell.SaveAliases") END IsSave;
+BEGIN RETURN Args.Matches(name,"savealias") OR Args.Matches(name,B.SaveAliases) END IsSave;
 
 PROCEDURE Stateful*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR IsBatch(name) OR IsRunFile(name) OR

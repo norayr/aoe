@@ -748,6 +748,16 @@ run ./kernelcli System.Show 'two words' '' 'x|y'
 cmp hosted-output "$tmp/output" || fail 'direct System.Show changed argument text'
 run ./kernelcli -c 'Shell.Help'
 contains 'usage: kernelcli'
+printf '%s\n' System.Ln System.Show System.ShowFile > expected
+run ./kernelcli System
+cmp expected "$tmp/output" || fail 'built-in listing needs a System.Obj'
+mkdir -p obj/amd64
+printf 'not a kernel object\n' > obj/amd64/System.Obj
+run ./kernelcli System
+cmp expected "$tmp/output" || fail 'incompatible object obscures built-in listing'
+rm obj/amd64/System.Obj
+run ./kernelcli Shell
+contains 'Shell.Copy'; contains 'Shell.Start'; contains 'Shell.Wait'
 reject ./kernelcli System.ShowFile no-such-input
 contains 'cannot open file'
 echo 'PASS: shared hosted and freestanding shell commands in an unchanged script'

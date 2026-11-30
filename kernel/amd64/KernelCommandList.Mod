@@ -1,62 +1,68 @@
 MODULE KernelCommandList;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelCommandNames, Paths := KernelObjectPaths,
+IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelCommandNames, Paths := KernelObjectPaths, B := KernelBuiltinNames,
 	Dir := LinuxAMD64Directories, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Keep pool indices until the last section and the ABI marker have been
    checked. A truncated object must not produce a plausible partial list. *)
-TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
+TYPE Offer* = B.Offer;
 	Catalog* = OBJECT
-	VAR procedures: ARRAY 2048 OF SIGNED32; count: SIGNED32; tagged, probing: BOOLEAN;
+	VAR procedures: ARRAY 2048 OF SIGNED32; count: SIGNED32; tagged, probing, quiet: BOOLEAN;
 	PROCEDURE Visit(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
 	VAR text: ARRAY 256 OF CHAR; candidate: Names.Target;
 	BEGIN
 		IF ~S.CheckMarker(kind,h,name,tagged) THEN
-			IF ~probing THEN KernelIO.ErrorLine("incompatible kernel ABI marker") END; RETURN -1
+			IF ~quiet THEN KernelIO.ErrorLine("incompatible kernel ABI marker") END; RETURN -1
 		END;
 		IF (kind = S.CodeAlias) & (name[0] = h.offers.entry[0][0]) & (name[1] >= 0) & (name[2] = -1) &
 			H.Format(h,name,text) & Names.Parse(ADDRESS OF text[0],candidate) & (fp = candidate.fingerprint) THEN
 			IF probing THEN count := 1 (* only need to know whether a command exists *)
 			ELSE
-				IF count = LEN(procedures) THEN KernelIO.ErrorLine("command list limit exceeded"); RETURN -1 END;
+				IF count = LEN(procedures) THEN IF ~quiet THEN KernelIO.ErrorLine("command list limit exceeded") END; RETURN -1 END;
 				procedures[count] := name[1]; INC(count)
 			END
 		END;
 		RETURN 0
 	END Visit;
-	PROCEDURE Read(fd: SIGNED32; CONST target: Names.Target; VAR h: H.Header; probe: BOOLEAN): BOOLEAN;
+	PROCEDURE Read(fd: SIGNED32; CONST target: Names.Target; VAR h: H.Header; probe,silent: BOOLEAN): BOOLEAN;
 	VAR r: H.Reader;
 	BEGIN
-		count := 0; tagged := FALSE; probing := probe; H.Open(r,fd);
+		count := 0; tagged := FALSE; probing := probe; quiet := silent; H.Open(r,fd);
 		RETURN H.Read(r,h) & H.Offers(h,target.module) & S.Read(r,h,Visit,NIL)
 	END Read;
-	PROCEDURE Emit(CONST h: H.Header; offer: Offer): BOOLEAN;
+	PROCEDURE Emit(CONST h: H.Header; offer: Offer; builtIn: ADDRESS): BOOLEAN;
 	VAR i: SIGNED32; text: ARRAY 256 OF CHAR; name: H.Name;
 	BEGIN
 		name[0] := h.offers.entry[0][0]; name[2] := -1;
 		FOR i := 0 TO count-1 DO
 			name[1] := procedures[i];
-			IF ~H.Format(h,name,text) OR ~offer(text) THEN RETURN FALSE END
+			IF ~H.Format(h,name,text) THEN RETURN FALSE END;
+			IF ((builtIn = 0) OR ~B.Contains(builtIn,ADDRESS OF text[0])) & ~offer(text) THEN RETURN FALSE END
 		END;
 		RETURN TRUE
 	END Emit;
 END Catalog;
 
 PROCEDURE Commands*(catalog: Catalog; CONST target: Names.Target; offer: Offer; quiet: BOOLEAN): SIGNED64;
-VAR h: H.Header; fd, closed, flags: SIGNED64; ok: BOOLEAN;
+VAR h: H.Header; fd, closed, flags: SIGNED64; ok,builtIn: BOOLEAN; module: ADDRESS;
 BEGIN
-	flags := 0; IF quiet THEN flags := 20800H END; (* O_NOFOLLOW | O_NONBLOCK for completion *)
+	module := ADDRESS OF target.module[0]; builtIn := B.IsModule(module);
+	IF builtIn & ~B.Commands(module,offer) THEN RETURN 1 END;
+	flags := 0; IF quiet OR builtIn THEN flags := 20800H END; (* O_NOFOLLOW | O_NONBLOCK for discovery *)
 	fd := Paths.Find(ADDRESS OF target.path[0],flags);
 	IF fd < 0 THEN
+		IF builtIn THEN RETURN 0 END;
 		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module for listing:"); KernelIO.ErrorLine(target.path) END;
 		IF fd = -2 THEN RETURN 2 ELSE RETURN 1 END
 	END;
-	ok := catalog.Read(SIGNED32(fd),target,h,FALSE);
+	ok := catalog.Read(SIGNED32(fd),target,h,FALSE,quiet OR builtIn);
 	closed := Sys.Call3(3,fd,0,0);
+	IF builtIn & (~ok OR (closed # 0) OR ~catalog.tagged) THEN RETURN 0 END;
 	IF ~ok OR (closed # 0) THEN IF ~quiet THEN KernelIO.ErrorLine("cannot read command list for requested module") END; RETURN 1 END;
 	IF ~catalog.tagged THEN IF ~quiet THEN KernelIO.ErrorLine("missing kernel ABI marker") END; RETURN 1 END;
-	IF ~catalog.Emit(h,offer) THEN RETURN 1 END;
+	IF ~builtIn THEN module := 0 END;
+	IF ~catalog.Emit(h,offer,module) THEN RETURN 1 END;
 	RETURN 0
 END Commands;
 
@@ -93,7 +99,7 @@ VAR c: Dir.Cursor; file: Dir.Filename; target: Names.Target; h: H.Header;
 			IF ObjectName(file,target) & (~installed OR ~Paths.Shadow(ADDRESS OF target.path[0])) THEN
 				fd := Dir.OpenRegular(c,file);
 				IF fd >= 0 THEN
-					found := catalog.Read(SIGNED32(fd),target,h,TRUE) & catalog.tagged & (catalog.count > 0);
+					found := catalog.Read(SIGNED32(fd),target,h,TRUE,TRUE) & catalog.tagged & (catalog.count > 0);
 					IF Sys.Call3(3,fd,0,0) # 0 THEN next := -1; EXIT END;
 					IF found THEN
 						i := 0; WHILE (i < count) & (Compare(modules[i],target.module) < 0) DO INC(i) END;
