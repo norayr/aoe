@@ -2,7 +2,8 @@ MODULE KernelSymbolCheck;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
-	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, Names := KernelCommandNames, KernelIO, Sys := LinuxAMD64Syscalls;
+	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, Names := KernelCommandNames,
+	Paths := KernelObjectPaths, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
 TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 END;
@@ -128,7 +129,7 @@ BEGIN
 	WHILE i < files DO
 		IF discover THEN path := Imports.Path(q,SIGNED32(i)) ELSE path := Args.Item(args,i) END;
 		IF path = 0 THEN KernelIO.ErrorLine("object path too long"); RETURN 1 END;
-		REPEAT fd := Sys.Call6(257,-100,path,0,0,0,0) UNTIL fd # -4;
+		IF target.module[0] # 0X THEN fd := Paths.Find(path,0) ELSE fd := Paths.Open(path,0) END;
 		IF fd < 0 THEN
 			IF (target.module[0] # 0X) & (i = 0) & (fd = -2) THEN KernelIO.ErrorLine("kernelcli: unknown command; cannot find:"); KernelIO.ErrorLine(table.target.path); RETURN 2 END;
 			IF discover THEN Imports.Missing(q,SIGNED32(i)) ELSE KernelIO.ErrorLine("cannot open object file") END;

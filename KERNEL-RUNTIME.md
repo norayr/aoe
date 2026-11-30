@@ -497,6 +497,14 @@ that offer `Name`, match the kernel ABI and contain a typed command are
 listed. Symbolic links and special files are skipped. Like a single-module
 listing, the scan neither resolves imports nor executes module code.
 
+When the executable is installed as `bin/amd64/kernelcli`, named commands,
+their imports and completion also look in the installation's `obj/amd64/`
+directory. Linux `/proc/self/exe` locates that installation even through a
+symlink or after moving it. Project objects take precedence: a present but
+invalid local object is not replaced by an installed one. Without procfs,
+local lookup still works. Explicit object paths continue to use sibling
+imports and do not search the installation.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes

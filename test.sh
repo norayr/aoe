@@ -630,6 +630,39 @@ run "$plugincli" -c '--modules'
 printf 'Echo\nWords\n' > expected
 cmp expected "$tmp/output" || fail 'module scan lost directory entries, order or signature filtering'
 echo 'PASS: discovering command modules across directory batches from object metadata'
+(
+    mkdir -p 'kernel install/bin/amd64' 'kernel install/obj/amd64' 'outside project/obj/amd64'
+    cp "$plugincli" 'kernel install/bin/amd64/kernelcli'
+    cp ../obj/amd64/Words.Obj ../obj/amd64/Echo.Obj 'kernel install/obj/amd64/'
+    mv 'kernel install' 'moved kernel install'
+    ln -s '../moved kernel install/bin/amd64/kernelcli' 'outside project/via-link'
+    cd 'outside project'
+    run ./via-link --modules
+    printf '%s\n' Echo Words > expected
+    cmp expected "$tmp/output" || fail 'relocated kernel installation module listing'
+    run ./via-link Echo
+    contains 'Echo.Run'
+    run ./via-link Words.Print installed
+    contains 'Words initialized'; contains 'installed'
+    cat > Echo.Mod <<'MODULE'
+MODULE Echo;
+IMPORT Args := KernelArguments, KernelIO;
+PROCEDURE Run*(CONST args: Args.List): SIGNED32;
+BEGIN IF KernelIO.WriteLine(1,"project override") # 0 THEN RETURN 1 END; RETURN 0 END Run;
+END Echo.
+MODULE
+    cp "$kernelobj/KernelArguments.Sym" "$kernelobj/KernelIO.Sym" "$kernelobj/LinuxAMD64Syscalls.Sym" obj/amd64/
+    run "$runner" Compiler.Compile -p=KernelAMD64 Echo.Mod
+    run ./via-link Words.Print
+    contains 'project override'
+    printf 'not an object\n' > obj/amd64/Echo.Obj
+    reject ./via-link Echo.Run
+    contains 'object check failed'
+    run ./via-link --modules
+    printf 'Words\n' > expected
+    cmp expected "$tmp/output" || fail 'installed discovery did not respect local object shadowing'
+)
+echo 'PASS: relocatable kernel module lookup through symlinks, with project overrides'
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj

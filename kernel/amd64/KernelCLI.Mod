@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Shell := KernelShellSession,
+IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Shell := KernelShellSession, KernelObjectPaths,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
@@ -39,7 +39,7 @@ PROCEDURE Main(): SIGNED64;
 VAR name,path: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result,index: SIGNED64;
 	file: ARRAY 4096 OF CHAR; n: SIGNED32; ch,quote: CHAR;
 BEGIN
-	result := Shell.Init(session,KernelPrompt.Run); IF result # 0 THEN RETURN result END;
+	KernelObjectPaths.Init; result := Shell.Init(session,KernelPrompt.Run); IF result # 0 THEN RETURN result END;
 	index := 1; name := Args.At(index);
 	IF Args.MatchesPrefix(name,"--config=") THEN path := name+9; INC(index)
 	ELSIF Args.Matches(name,"--config") THEN path := Args.At(index+1); INC(index,2)

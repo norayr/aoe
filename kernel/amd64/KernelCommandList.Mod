@@ -1,7 +1,7 @@
 MODULE KernelCommandList;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelCommandNames,
+IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Names := KernelCommandNames, Paths := KernelObjectPaths,
 	Dir := LinuxAMD64Directories, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Keep pool indices until the last section and the ABI marker have been
@@ -47,7 +47,7 @@ PROCEDURE Commands*(catalog: Catalog; CONST target: Names.Target; offer: Offer; 
 VAR h: H.Header; fd, closed, flags: SIGNED64; ok: BOOLEAN;
 BEGIN
 	flags := 0; IF quiet THEN flags := 20800H END; (* O_NOFOLLOW | O_NONBLOCK for completion *)
-	REPEAT fd := Sys.Call6(257,-100,ADDRESS OF target.path[0],flags,0,0,0) UNTIL fd # -4;
+	fd := Paths.Find(ADDRESS OF target.path[0],flags);
 	IF fd < 0 THEN
 		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module for listing:"); KernelIO.ErrorLine(target.path) END;
 		IF fd = -2 THEN RETURN 2 ELSE RETURN 1 END
@@ -81,31 +81,41 @@ BEGIN i := 0; WHILE (a[i] # 0X) & (a[i] = b[i]) DO INC(i) END; RETURN ORD(a[i])-
 
 PROCEDURE ModuleNames*(catalog: Catalog; offer: Offer; quiet: BOOLEAN): SIGNED64;
 VAR c: Dir.Cursor; file: Dir.Filename; target: Names.Target; h: H.Header;
-	modules: ARRAY 256 OF Names.Identifier; count, i, j, next: SIGNED32; fd: SIGNED64; found: BOOLEAN;
-BEGIN
-	IF ~Dir.Open(c,Names.Directory) THEN
-		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module directory:"); KernelIO.ErrorLine(Names.Directory) END; RETURN 1
-	END;
-	count := 0;
-	LOOP
-		next := Dir.Next(c,file); IF next <= 0 THEN EXIT END;
-		IF ObjectName(file,target) THEN
-			fd := Dir.OpenRegular(c,file);
-			IF fd >= 0 THEN
-				found := catalog.Read(SIGNED32(fd),target,h,TRUE) & catalog.tagged & (catalog.count > 0);
-				IF Sys.Call3(3,fd,0,0) # 0 THEN next := -1; EXIT END;
-				IF found THEN
-					i := 0; WHILE (i < count) & (Compare(modules[i],target.module) < 0) DO INC(i) END;
-					IF (i = count) OR (Compare(modules[i],target.module) # 0) THEN
-						IF count = LEN(modules) THEN KernelIO.ErrorLine("command module list limit exceeded"); next := -1; EXIT END;
-						FOR j := count TO i+1 BY -1 DO modules[j] := modules[j-1] END;
-						modules[i] := target.module; INC(count)
+	modules: ARRAY 256 OF Names.Identifier; count, i: SIGNED32; opened: BOOLEAN;
+
+	PROCEDURE Scan(CONST path: ARRAY OF CHAR; installed: BOOLEAN): BOOLEAN;
+	VAR i,j,next: SIGNED32; fd: SIGNED64; found: BOOLEAN;
+	BEGIN
+		IF ~Dir.Open(c,path) THEN RETURN TRUE END;
+		opened := TRUE;
+		LOOP
+			next := Dir.Next(c,file); IF next <= 0 THEN EXIT END;
+			IF ObjectName(file,target) & (~installed OR ~Paths.Shadow(ADDRESS OF target.path[0])) THEN
+				fd := Dir.OpenRegular(c,file);
+				IF fd >= 0 THEN
+					found := catalog.Read(SIGNED32(fd),target,h,TRUE) & catalog.tagged & (catalog.count > 0);
+					IF Sys.Call3(3,fd,0,0) # 0 THEN next := -1; EXIT END;
+					IF found THEN
+						i := 0; WHILE (i < count) & (Compare(modules[i],target.module) < 0) DO INC(i) END;
+						IF (i = count) OR (Compare(modules[i],target.module) # 0) THEN
+							IF count = LEN(modules) THEN KernelIO.ErrorLine("command module list limit exceeded"); next := -1; EXIT END;
+							FOR j := count TO i+1 BY -1 DO modules[j] := modules[j-1] END;
+							modules[i] := target.module; INC(count)
+						END
 					END
 				END
 			END
-		END
+		END;
+		RETURN Dir.Close(c) & (next >= 0)
+	END Scan;
+BEGIN
+	count := 0; opened := FALSE;
+	IF ~Scan(Names.Directory,FALSE) OR ((Paths.installed[0] # 0X) & ~Scan(Paths.installed,TRUE)) THEN
+		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: module directory scan failed") END; RETURN 1
 	END;
-	IF ~Dir.Close(c) OR (next < 0) THEN KernelIO.ErrorLine("kernelcli: module directory scan failed"); RETURN 1 END;
+	IF ~opened THEN
+		IF ~quiet THEN KernelIO.ErrorLine("kernelcli: cannot open module directory:"); KernelIO.ErrorLine(Names.Directory) END; RETURN 1
+	END;
 	FOR i := 0 TO count-1 DO IF ~offer(modules[i]) THEN RETURN 1 END END;
 	RETURN 0
 END ModuleNames;
