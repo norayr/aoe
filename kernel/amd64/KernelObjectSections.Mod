@@ -5,9 +5,21 @@ IMPORT H := KernelObjectHeaders, I := KernelRawImages;
 
 (* Streaming inspection of byte-addressed FoxOFB v8 sections. A visitor may
    see a prefix before a later error; never use these events to execute code. *)
-CONST Section* = 0; Alias* = 1; Reference* = 2;
+CONST Section* = 0; Alias* = 1; Reference* = 2; CodeAlias* = 3; (* points inside ordinary code *)
 (* Nonnegative visitor results identify the symbol; -1 stops the read. *)
 TYPE Visit* = PROCEDURE {DELEGATE}(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fingerprint: SIGNED64): SIGNED32;
+
+(* ReadOne checks the marker's shape; check its identity and uniqueness for
+   both command discovery and the strict loader. *)
+PROCEDURE CheckMarker*(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; VAR tagged: BOOLEAN): BOOLEAN;
+BEGIN
+	IF (kind = Section) & H.SegmentIs(h,name[1],"@KernelABI") THEN
+		IF tagged OR (h.offers.count # 1) OR (name[0] # h.offers.entry[0][0]) OR (h.offers.entry[0][1] # -1) OR
+			~H.SegmentIs(h,name[2],"linux-amd64-v1") OR (name[3] # -1) THEN RETURN FALSE END;
+		tagged := TRUE
+	END;
+	RETURN TRUE
+END CheckMarker;
 
 PROCEDURE RawNum(VAR r: H.Reader; VAR x: SIGNED64): BOOLEAN;
 VAR ch: CHAR; shift: SIGNED32; digit: SIGNED64;
@@ -66,8 +78,9 @@ BEGIN
 	slot := visit(Section,h,name,fp);
 	IF (slot < 0) OR ((image # NIL) & ~image.Section(slot,kind,reloc,alignment,size)) THEN RETURN FALSE END;
 	FOR i := 1 TO aliases DO
-		slot := Identifier(r,h,Alias,visit);
-		IF (slot < 0) OR ~Between(r,0,size,x) THEN RETURN FALSE END;
+		IF ~H.ReadName(r,h.entries,name) OR ~RawNum(r,fp) OR ~Between(r,0,size,x) THEN RETURN FALSE END;
+		IF (kind = 4) & (x < size) THEN slot := visit(CodeAlias,h,name,fp) ELSE slot := visit(Alias,h,name,fp) END;
+		IF slot < 0 THEN RETURN FALSE END;
 		IF image # NIL THEN image.Alias(slot,x) END
 	END;
 	FOR i := 1 TO fixups DO IF ~Fixup(r,h,size,visit,image) THEN RETURN FALSE END END;

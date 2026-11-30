@@ -391,6 +391,19 @@ SIGNED32` procedure before initializing modules. A module can export several
 commands with that signature. Every following word is an operand, including
 `--`. The same lookup works in `-c` command lines.
 
+A bare module name lists the commands declared by that object:
+
+```sh
+./kernelcli Echo
+# Echo.Run
+```
+
+Listing reads only `obj/amd64/Echo.Obj`. It checks the module name, ABI marker
+and typed code aliases, and prints one qualified name per line after reading
+the entire object. A module with no matching commands produces no output.
+No `.Sym`, imports or module initialization are needed; a listed command may
+still have a missing dependency when invoked.
+
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates
 `@Module`, relies on heap layouts and roots, resolves exports and initializes
@@ -399,7 +412,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. List a module's typed commands from its object without initializing it.
+1. List installed command modules in `obj/amd64/` for CLI discovery.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

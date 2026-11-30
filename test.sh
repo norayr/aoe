@@ -482,6 +482,21 @@ for bad in '../Echo.Run' Echo..Run .Run Echo. "$(awk 'BEGIN { for (i=0;i<128;i++
     contains 'expected Module.Procedure'
 done
 echo 'PASS: selecting named commands from trusted amd64 objects before initialization'
+rm obj/amd64/Echo.Obj   # Words imports Echo; discovery reads only Words.Obj.
+run "$plugincli" -c 'Words'
+LC_ALL=C sort "$tmp/output" > listed
+printf '%s\n' Words.Count Words.Print > expected
+cmp expected listed || fail 'listing ran an initializer or included a non-command'
+reject "$plugincli" Imposter
+contains 'cannot read command list for requested module'
+printf '\001' >> obj/amd64/Words.Obj   # truncated final section, after both entries
+reject sh -c 'exec "$1" Words > listed' sh "$plugincli"
+[ ! -s listed ] || fail 'listing printed a partial result for malformed input'
+LC_ALL=C sed 's/linux-amd64-v1/linux-amd64-v2/g' ../obj/amd64/Words.Obj > obj/amd64/Words.Obj
+reject sh -c 'exec "$1" Words > listed' sh "$plugincli"
+contains 'incompatible kernel ABI marker'
+[ ! -s listed ] || fail 'listed commands from an incompatible ABI'
+echo 'PASS: listing typed commands from the module object alone without initializer side effects'
 cd "$tmp/cli-only"
 run ./kernelcli KernelObjects.Check --kernel-abi MeasureClient.Obj Measure.Obj
 run ./kernelcli KernelObjects.Check MeasureClient.Obj untagged.Obj

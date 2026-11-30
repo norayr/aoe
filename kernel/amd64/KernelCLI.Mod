@@ -15,6 +15,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Relocate module.Obj [dependency.Obj ...] > image.bin") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Run KernelPlugin.Obj [dependency.Obj ...] [-- [operand ...]]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Module.Procedure [operand ...]   (loads obj/amd64/Module.Obj)") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli Module   (lists commands without running the module)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;

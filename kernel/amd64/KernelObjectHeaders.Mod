@@ -104,6 +104,9 @@ BEGIN
 	RETURN FALSE
 END SegmentIs;
 
+PROCEDURE Offers*(CONST h: Header; CONST module: ARRAY OF CHAR): BOOLEAN;
+BEGIN RETURN (h.offers.count = 1) & (h.offers.entry[0][1] = -1) & SegmentIs(h,h.offers.entry[0][0],module) END Offers;
+
 PROCEDURE JoinName*(CONST h: Header; CONST name: Name; separator: CHAR; VAR text: ARRAY OF CHAR): BOOLEAN;
 VAR i, p, n, index: SIGNED32;
 BEGIN

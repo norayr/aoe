@@ -32,8 +32,7 @@ PROCEDURE Append(VAR dest: ARRAY OF CHAR; VAR n: SIGNED32; CONST text: ARRAY OF 
 VAR i: SIGNED32;
 BEGIN i := 0; WHILE text[i] # 0X DO dest[n] := text[i]; INC(n); INC(i) END; dest[n] := 0X END Append;
 
-(* Only a pair of ASCII identifiers can supply a filename. Neither component
-   may be empty, contain a directory separator, or be silently truncated. *)
+(* A bare module selects a listing; a second identifier selects a command. *)
 PROCEDURE Parse*(name: ADDRESS; VAR target: Target): BOOLEAN;
 VAR p: ADDRESS; ch: CHAR; n: SIGNED32;
 	PROCEDURE Part(VAR id: Identifier): BOOLEAN;
@@ -48,10 +47,14 @@ VAR p: ADDRESS; ch: CHAR; n: SIGNED32;
 		id[n] := 0X; RETURN n > 0
 	END Part;
 BEGIN
-	p := name; IF ~Part(target.module) OR (ch # '.') THEN RETURN FALSE END;
-	INC(p); IF ~Part(target.proc) OR (ch # 0X) THEN RETURN FALSE END;
+	p := name; IF ~Part(target.module) THEN RETURN FALSE END;
+	IF ch = '.' THEN
+		INC(p); IF ~Part(target.proc) THEN RETURN FALSE END;
+		target.fingerprint := TypedFP(target.module,target.proc)
+	ELSE target.proc[0] := 0X; target.fingerprint := 0 END;
+	IF ch # 0X THEN RETURN FALSE END;
 	n := 0; Append(target.path,n,Directory); Append(target.path,n,target.module); Append(target.path,n,".Obj");
-	target.fingerprint := TypedFP(target.module,target.proc); RETURN TRUE
+	RETURN TRUE
 END Parse;
 
 PROCEDURE Plugin*(command: BOOLEAN; VAR target: Target);
