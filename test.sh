@@ -495,6 +495,9 @@ cmp expected "$tmp/output" || fail 'named command discovery, initialization or o
 if timeout 15 "$plugincli" Words.Count one two three; then fail 'expected operand count'; else [ "$?" -eq 3 ] || fail 'named command returned wrong status'; fi
 if timeout 15 "$plugincli" -c 'Words.Count one two three | Words.Count one two'; then fail 'expected pipeline failure'
 else [ "$?" -eq 3 ] || fail 'pipeline did not return the leftmost failed status'; fi
+printf '%s\n' 'Words.Count one two three | Words.Count one &' 'Words.Count one two &' 'Shell.Wait' > batch
+if timeout 15 "$plugincli" < batch > "$tmp/output" 2>&1; then fail 'wait lost a failed background status'
+else [ "$?" -eq 3 ] || fail 'wait did not return the first failed job and stage'; fi
 for entry in Words.Other Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi
@@ -594,6 +597,8 @@ for bad in 'KernelCopy.Run "part a|b' 'KernelWC.Run |' '   ' \
     'KernelCopy.Run <one <two' '>copied' 'KernelCopy.Run >""' 'KernelCopy.Run >>>copied' \
     '| KernelWC.Run' 'KernelWC.Run || KernelWC.Run' 'KernelCopy.Run >copied | KernelWC.Run' \
     'KernelCopy.Run | KernelWC.Run <copied' 'KernelCopy.Run | exit' \
+    'KernelCopy.Run >copied & extra' 'KernelCopy.Run >copied &&' 'KernelCopy.Run | &' 'exit &' \
+    'wait &' 'Shell.Wait | KernelWC.Run' 'wait >copied' \
     "$(awk 'BEGIN { for (i=0;i<4096;i++) printf "x" }')"; do
     if timeout 15 ./kernelcli -c "$bad" > counts 2> error; then fail 'kernelcli accepted invalid command text'
     else [ "$?" -eq 2 ] || fail 'unexpected parse error status'; fi
@@ -614,6 +619,17 @@ else
     status=$?; [ "$status" -eq 1 ] || [ "$status" -eq 141 ] || fail 'pipeline hung or returned unexpected status after reader exit'
 fi
 echo 'PASS: streaming foreground pipelines, early reader exit and stage failure status'
+run python3 "$distribution/tests/background.py" "$plugincli"
+printf '%s\n' 'KernelWC.Run > background-count &' 'wait' 'wait' 'KernelCopy.Run background-count' > batch-input
+run ./kernelcli < batch-input
+printf '0 0 0\n' > expected
+cmp expected "$tmp/output" || fail 'background stdin consumed script lines or wait retained an old job'
+run ./kernelcli -c 'KernelCopy.Run <"input > file" >background-output &'
+cmp 'input > file' background-output || fail '-c returned before the background copy completed'
+printf '%s\n' 'KernelCopy.Run <"input > file" >background-eof &' > batch-input
+run ./kernelcli < batch-input
+cmp 'input > file' background-eof || fail 'batch EOF lost a background job'
+echo 'PASS: background pipelines, empty inherited input, wait and session cleanup'
 cd "$tmp/static/kernel/amd64"
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello

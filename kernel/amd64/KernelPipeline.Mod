@@ -6,6 +6,8 @@ IMPORT Args := KernelArguments, Cmd := KernelCommandLine, R := KernelRedirection
 TYPE Dispatch* = PROCEDURE(name: ADDRESS; CONST args: Args.List): SIGNED64;
 	Pipe = ARRAY 2 OF SIGNED32;
 	Links = ARRAY Cmd.MaxStages-1 OF Pipe;
+	Worker = RECORD pid, code: SIGNED64 END;
+	Job* = RECORD workers: ARRAY Cmd.MaxStages OF Worker; count: SIGNED32 END;
 
 PROCEDURE Duplicate(fd,destination: SIGNED32): BOOLEAN;
 VAR res: SIGNED64;
@@ -32,6 +34,13 @@ BEGIN
 	RETURN TRUE
 END Open;
 
+PROCEDURE EmptyInput(): BOOLEAN;
+VAR link: Pipe; ok: BOOLEAN;
+BEGIN
+	IF ~Open(link) THEN RETURN FALSE END;
+	Close(link[1]); ok := Duplicate(link[0],0); Close(link[0]); RETURN ok
+END EmptyInput;
+
 PROCEDURE CloseLinks(CONST links: Links; count: SIGNED32);
 VAR i: SIGNED32;
 BEGIN FOR i := 0 TO count-1 DO Close(links[i,0]); Close(links[i,1]) END END CloseLinks;
@@ -42,13 +51,42 @@ BEGIN
 	RETURN dispatch(stage.name,stage.args)
 END Invoke;
 
-PROCEDURE Run*(dispatch: Dispatch; CONST line: Cmd.Storage): SIGNED64;
-VAR links: Links; children: ARRAY Cmd.MaxStages OF SIGNED64;
-	opened,started,i,status: SIGNED32; pid,res,result,code: SIGNED64; wired: BOOLEAN;
+(* Collect any finished workers without losing the leftmost failure order.
+   An unreaped worker is still identified by its original pid. *)
+PROCEDURE Collect*(VAR job: Job; block: BOOLEAN): BOOLEAN;
+VAR i, status, flags: SIGNED32; res: SIGNED64; done: BOOLEAN;
 BEGIN
+	flags := 1; IF block THEN flags := 0 END; done := TRUE;
+	FOR i := 0 TO job.count-1 DO
+		IF job.workers[i].pid # 0 THEN
+			REPEAT res := Sys.Call6(61,job.workers[i].pid,ADDRESS OF status,flags,0,0,0) UNTIL res # -4;
+			IF res = 0 THEN done := FALSE
+			ELSE
+				IF res # job.workers[i].pid THEN job.workers[i].code := 1
+				ELSIF status MOD 128 # 0 THEN job.workers[i].code := 128+status MOD 128
+				ELSE job.workers[i].code := status DIV 256 MOD 256 END;
+				job.workers[i].pid := 0
+			END
+		END
+	END;
+	RETURN done
+END Collect;
+
+PROCEDURE Wait*(VAR job: Job): SIGNED64;
+VAR i: SIGNED32;
+BEGIN
+	IF ~Collect(job,TRUE) THEN RETURN 1 END;
+	FOR i := 0 TO job.count-1 DO IF job.workers[i].code # 0 THEN RETURN job.workers[i].code END END;
+	RETURN 0
+END Wait;
+
+PROCEDURE Start*(dispatch: Dispatch; CONST line: Cmd.Storage; VAR job: Job): BOOLEAN;
+VAR links: Links; opened,started,i: SIGNED32; pid,ignored: SIGNED64; wired,done: BOOLEAN;
+BEGIN
+	job.count := 0;
 	opened := 0;
 	WHILE opened < line.count-1 DO
-		IF ~Open(links[opened]) THEN CloseLinks(links,opened); IO.ErrorLine("kernelcli: cannot open pipeline"); RETURN 1 END;
+		IF ~Open(links[opened]) THEN CloseLinks(links,opened); IO.ErrorLine("kernelcli: cannot open pipeline"); RETURN FALSE END;
 		INC(opened)
 	END;
 	started := 0;
@@ -60,28 +98,28 @@ BEGIN
 			IF started > 0 THEN wired := Duplicate(links[started-1,0],0) END;
 			IF started < opened THEN wired := wired & Duplicate(links[started,1],1) END;
 			CloseLinks(links,opened);
+			IF (started = 0) & line.background & (line.stages[0].files.input = 0) THEN wired := wired & EmptyInput() END;
 			IF ~wired THEN IO.ErrorLine("kernelcli: cannot connect pipeline stage"); Sys.ExitThread(1) END;
 			Sys.ExitThread(Invoke(dispatch,line.stages[started]))
 		END;
 		IF pid < 0 THEN EXIT END;
-		children[started] := pid; INC(started)
+		job.workers[started].pid := pid; job.workers[started].code := 0; INC(started)
 	END;
 	CloseLinks(links,opened);
-	result := 0;
+	job.count := started;
 	IF started # line.count THEN
-		IO.ErrorLine("kernelcli: fork failed"); result := 1;
-		FOR i := 0 TO started-1 DO res := Sys.Call3(62,children[i],9,0) END
+		IO.ErrorLine("kernelcli: fork failed");
+		FOR i := 0 TO started-1 DO ignored := Sys.Call3(62,job.workers[i].pid,9,0) END;
+		done := Collect(job,TRUE); RETURN FALSE
 	END;
-	(* Wait only once every worker is running and the parent holds no pipe
-	   ends. Like hosted ShellCommands, report the leftmost failed stage. *)
-	FOR i := 0 TO started-1 DO
-		REPEAT res := Sys.Call6(61,children[i],ADDRESS OF status,0,0,0,0) UNTIL res # -4;
-		IF res # children[i] THEN code := 1
-		ELSIF status MOD 128 # 0 THEN code := 128+status MOD 128
-		ELSE code := status DIV 256 MOD 256 END;
-		IF result = 0 THEN result := code END
-	END;
-	RETURN result
+	RETURN TRUE
+END Start;
+
+PROCEDURE Run*(dispatch: Dispatch; CONST line: Cmd.Storage): SIGNED64;
+VAR job: Job;
+BEGIN
+	IF ~Start(dispatch,line,job) THEN RETURN 1 END;
+	RETURN Wait(job)
 END Run;
 
 END KernelPipeline.

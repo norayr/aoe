@@ -99,7 +99,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			ELSIF dot < 0 THEN
 				result := List.ModuleNames(catalog,Module,TRUE);
 				IF ~Offer("KernelCopy.") OR ~Offer("KernelObjects.") OR ~Offer("KernelWC.") OR ~Offer("exit") OR ~Offer("quit") OR
-					~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
+					~Offer("wait") OR ~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
 			ELSE
 				prefix[dot] := 0X;
 				IF ~Names.Parse(ADDRESS OF prefix[0],target) OR (target.proc[0] # 0X) THEN RETURN TRUE END;

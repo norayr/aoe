@@ -7,14 +7,20 @@ CONST MaxStages* = 16;
 TYPE Stage* = RECORD name*: ADDRESS; args*: Args.List; files*: R.Files END;
 	Storage* = RECORD
 		text: ARRAY 4096 OF CHAR; words: ARRAY 64 OF ADDRESS;
-		stages*: ARRAY MaxStages OF Stage; count-: SIGNED32
+		stages*: ARRAY MaxStages OF Stage; count-: SIGNED32; background-: BOOLEAN
 	END;
 
-(* Parse one foreground pipeline; each stage borrows storage. Strip
+PROCEDURE IsExit*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN Args.Matches(name,"exit") OR Args.Matches(name,"quit") END IsExit;
+
+PROCEDURE IsWait*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN Args.Matches(name,"wait") OR Args.Matches(name,"Shell.Wait") END IsWait;
+
+(* Parse one pipeline, optionally ending in &; each stage borrows storage. Strip
    matching quotes, including empty quoted words. Outside quotes, blanks
    delimit words. Never dispatch a partial or truncated line. *)
 PROCEDURE Parse*(line: ADDRESS; VAR storage: Storage): BOOLEAN;
-VAR at, out, count, start, first: SIGNED32; quote, ch, pending, peek: CHAR; files: R.Files;
+VAR at, out, count, start, first, i: SIGNED32; quote, ch, pending, peek: CHAR; files: R.Files;
 	PROCEDURE Finish(): BOOLEAN;
 	BEGIN
 		IF start < 0 THEN RETURN TRUE END;
@@ -36,9 +42,6 @@ VAR at, out, count, start, first: SIGNED32; quote, ch, pending, peek: CHAR; file
 			KernelIO.ErrorLine("kernelcli: pipeline conflicts with redirection"); RETURN FALSE
 		END;
 		name := storage.words[first];
-		IF (pipe OR (storage.count # 0)) & (Args.Matches(name,"exit") OR Args.Matches(name,"quit")) THEN
-			KernelIO.ErrorLine("kernelcli: exit cannot be piped"); RETURN FALSE
-		END;
 		IF storage.count = LEN(storage.stages) THEN KernelIO.ErrorLine("kernelcli: too many pipeline stages"); RETURN FALSE END;
 		storage.stages[storage.count].name := name;
 		Args.WordRange(storage.words,first+1,count-first-1,storage.stages[storage.count].args);
@@ -47,16 +50,20 @@ VAR at, out, count, start, first: SIGNED32; quote, ch, pending, peek: CHAR; file
 	END EndStage;
 BEGIN
 	at := 0; out := 0; count := 0; quote := 0X; start := -1; pending := 0X;
-	first := 0; storage.count := 0; files.input := 0; files.output := 0; files.append := FALSE;
+	first := 0; storage.count := 0; storage.background := FALSE;
+	files.input := 0; files.output := 0; files.append := FALSE;
 	LOOP
 		SYSTEM.GET(line+at, ch);
 		IF ch = 0X THEN EXIT END;
 		IF at >= LEN(storage.text)-1 THEN KernelIO.ErrorLine("kernelcli: command too long"); RETURN FALSE END;
 		INC(at);
 		IF (ch = 0AX) OR (ch = 0DX) THEN KernelIO.ErrorLine("kernelcli: expected a single line"); RETURN FALSE END;
-		IF (quote = 0X) & ((ch = ' ') OR (ch = 09X) OR (ch = '<') OR (ch = '>') OR (ch = '|')) THEN
+		IF storage.background THEN
+			IF (ch # ' ') & (ch # 09X) THEN KernelIO.ErrorLine("kernelcli: expected end of line after &"); RETURN FALSE END
+		ELSIF (quote = 0X) & ((ch = ' ') OR (ch = 09X) OR (ch = '<') OR (ch = '>') OR (ch = '|') OR (ch = '&')) THEN
 			IF ~Finish() THEN RETURN FALSE END;
 			IF ch = '|' THEN IF ~EndStage(TRUE) THEN RETURN FALSE END
+			ELSIF ch = '&' THEN storage.background := TRUE
 			ELSIF (ch = '<') OR (ch = '>') THEN
 				IF count = first THEN KernelIO.ErrorLine("kernelcli: expected a command before redirection"); RETURN FALSE END;
 				IF pending # 0X THEN KernelIO.ErrorLine("kernelcli: expected a redirection filename"); RETURN FALSE END;
@@ -75,14 +82,20 @@ BEGIN
 			IF start < 0 THEN start := out END;
 			IF (quote # 0X) & (ch = quote) THEN quote := 0X
 			ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch
-			ELSIF (quote = 0X) & ((ch = '&') OR (ch = ';')) THEN
+			ELSIF (quote = 0X) & (ch = ';') THEN
 				KernelIO.ErrorLine("kernelcli: unsupported command operator"); RETURN FALSE
 			ELSE storage.text[out] := ch; INC(out) END
 		END
 	END;
 	IF quote # 0X THEN KernelIO.ErrorLine("kernelcli: unterminated quote"); RETURN FALSE END;
 	IF ~Finish() THEN RETURN FALSE END;
-	RETURN EndStage(FALSE)
+	IF ~EndStage(FALSE) THEN RETURN FALSE END;
+	FOR i := 0 TO storage.count-1 DO
+		IF (storage.background OR (storage.count # 1)) & (IsExit(storage.stages[i].name) OR IsWait(storage.stages[i].name)) THEN
+			KernelIO.ErrorLine("kernelcli: exit and wait cannot be piped or backgrounded"); RETURN FALSE
+		END
+	END;
+	RETURN TRUE
 END Parse;
 
 END KernelCommandLine.

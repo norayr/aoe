@@ -259,15 +259,33 @@ optional; quoted operators are literal. A command may have one redirection
 in each direction. The complete line is parsed before opening either file;
 input is opened first. In a prompt or batch, redirections apply only to the
 foreground command. The prompt's `exit` and `quit` take no redirections.
-Unquoted `|` connects foreground stages with Linux pipes. Only the first
+Unquoted `|` connects stages with Linux pipes. Only the first
 stage can redirect input and only the last can redirect output. All stages
 run concurrently in forked copies of the runner, without `exec` or a hosted
 shell. The pipeline reports the leftmost failing stage, or zero if all pass.
 Tab completes command names again after a pipe. There are no escapes or
-substitutions; unquoted `&` and `;` are rejected. A line is limited to 4095
+substitutions, and unquoted `;` is rejected. A line is limited to 4095
 bytes, 16 stages and 64 argv words total, including
 the command name. Parse errors return status 2 before running the command.
 Direct argv invocation retains Linux argument boundaries without these limits.
+
+A trailing `&` starts a pipeline in the background. Without `<`, its first
+stage sees EOF on stdin; it cannot consume prompt or script input. Output
+still goes to the inherited descriptors unless redirected. For example, in
+the prompt or a batch script:
+
+```text
+KernelCopy.Run < "input file" | KernelWC.Run > counts.txt &
+wait
+KernelCopy.Run counts.txt
+```
+
+`wait` (also `Shell.Wait`) takes no operands or redirections. It collects
+all jobs since the last wait and returns the first failure in launch order.
+The prompt reaps finished workers while idle and retains their status. The
+session holds up to 64 jobs between waits. EOF and `exit` also wait for jobs;
+`-c` waits before returning even with a trailing `&`. Full terminal job
+control (separate process groups, stopping and resuming jobs) is not provided.
 
 ## Moving from static dispatch to loadable modules
 
@@ -452,7 +470,7 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Add background jobs and `wait` to the kernel shell.
+1. Add command aliases and script sourcing to the kernel shell.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the
