@@ -39,7 +39,7 @@ PROCEDURE Main(): SIGNED64;
 VAR name,path: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result,index: SIGNED64;
 	file: ARRAY 4096 OF CHAR; n: SIGNED32; ch,quote: CHAR;
 BEGIN
-	result := Shell.Init(session); IF result # 0 THEN RETURN result END;
+	result := Shell.Init(session,KernelPrompt.Run); IF result # 0 THEN RETURN result END;
 	index := 1; name := Args.At(index);
 	IF Args.MatchesPrefix(name,"--config=") THEN path := name+9; INC(index)
 	ELSIF Args.Matches(name,"--config") THEN path := Args.At(index+1); INC(index,2)
@@ -57,7 +57,7 @@ BEGIN
 		result := Shell.Source(session,Dispatch,path); IF result # 0 THEN RETURN Shell.Finish(session,result) END;
 		name := Args.At(index)
 	END;
-	IF name = 0 THEN RETURN KernelPrompt.Run(session,Dispatch) END;
+	IF name = 0 THEN RETURN Shell.Finish(session,KernelPrompt.Run(session,Dispatch)) END;
 	IF Args.Matches(name, "-c") THEN
 		IF Args.count # index+2 THEN KernelIO.ErrorLine("kernelcli: -c requires one command string"); RETURN Shell.Finish(session,2) END;
 		result := Shell.Execute(session,Dispatch,Args.At(index+1),TRUE,quit)

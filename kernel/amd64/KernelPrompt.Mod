@@ -7,6 +7,9 @@ IMPORT Pipeline := KernelPipeline, Jobs := KernelJobs, Shell := KernelShellSessi
 (* Linux amd64 kernel termios (TCGETS/TCSETS), not libc's struct. *)
 TYPE Term = RECORD input, output, control, local: SET32; discipline: CHAR; cc: ARRAY 19 OF CHAR END;
 
+(* Like hosted Shell, share history across nested prompts in this process. *)
+VAR interactive: E.Editor;
+
 PROCEDURE Terminal(request: SIGNED32; VAR t: Term): SIGNED64;
 VAR r: SIGNED64;
 BEGIN REPEAT r := Sys.Call3(16,0,request,ADDRESS OF t) UNTIL r # -4; RETURN r END Terminal;
@@ -69,25 +72,26 @@ VAR saved,editing: Term; tty,quit: BOOLEAN; editor: E.Editor; line: E.Line; stat
 BEGIN
 	tty := Terminal(5401H,saved) = 0; last := 0;
 	IF tty THEN
-		NEW(editor); IF editor = NIL THEN RETURN 1 END;
+		IF interactive = NIL THEN NEW(interactive); IF interactive = NIL THEN RETURN 1 END END;
+		editor := interactive;
 		editing := saved; editing.local := editing.local-{0,1,3,6,15}; EXCL(editing.input,10);
 		editing.cc[6] := 1X; editing.cc[5] := 0X
 	END;
 	LOOP
-		IF tty & (Terminal(5402H,editing) # 0) THEN RETURN Shell.Finish(session,1) END;
+		IF tty & (Terminal(5402H,editing) # 0) THEN RETURN 1 END;
 		state := Read(editor,tty,line,session);
-		IF tty & (Terminal(5402H,saved) # 0) THEN RETURN Shell.Finish(session,1) END;
-		IF state < 0 THEN RETURN Shell.Finish(session,1) ELSIF state = 1 THEN RETURN Shell.Finish(session,last) END;
+		IF tty & (Terminal(5402H,saved) # 0) THEN RETURN 1 END;
+		IF state < 0 THEN RETURN 1 ELSIF state = 1 THEN RETURN last END;
 		result := state;
 		IF state = 0 THEN
 			i := 0; WHILE (line[i] = ' ') OR (line[i] = 09X) DO INC(i) END;
 			IF line[i] # 0X THEN
 				IF tty THEN editor.Remember(line) END;
 				result := Shell.Execute(session,dispatch,ADDRESS OF line[i],FALSE,quit);
-				IF quit THEN RETURN Shell.Finish(session,last) END
+				IF quit THEN RETURN last END
 			END
 		END;
-		IF result # 0 THEN last := result; IF ~tty THEN RETURN Shell.Finish(session,last) END END
+		IF result # 0 THEN last := result; IF ~tty THEN RETURN last END END
 	END
 END Run;
 

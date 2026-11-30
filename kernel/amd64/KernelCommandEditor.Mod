@@ -99,7 +99,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			ELSIF dot < 0 THEN
 				result := List.ModuleNames(catalog,Module,TRUE);
 				IF ~Offer("KernelCopy.") OR ~Offer("KernelObjects.") OR ~Offer("KernelWC.") OR ~Offer("exit") OR ~Offer("quit") OR
-					~Offer("wait") OR ~Offer("alias") OR ~Offer("unalias") OR ~Offer("loadalias") OR ~Offer("savealias") OR ~Offer("source") OR ~Offer("Shell.") OR
+					~Offer("wait") OR ~Offer("batch") OR ~Offer("alias") OR ~Offer("unalias") OR ~Offer("loadalias") OR ~Offer("savealias") OR ~Offer("source") OR ~Offer("Shell.") OR
 					~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
 			ELSE
 				prefix[dot] := 0X;
@@ -107,7 +107,7 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 				prefix[dot] := '.'; IF module THEN result := List.Commands(catalog,target,ProcedureName,TRUE) END;
 				IF ~Offer(B.Copy) OR ~Offer(B.WC) OR ~Offer(B.Inspect) OR ~Offer(B.Check) OR ~Offer(B.Relocate) OR ~Offer(B.Run) OR
 					~Offer("Shell.Source") OR ~Offer("Shell.Wait") OR ~Offer("Shell.Alias") OR ~Offer("Shell.Unalias") OR
-					~Offer("Shell.LoadAliases") OR ~Offer("Shell.SaveAliases") THEN RETURN FALSE END
+					~Offer("Shell.LoadAliases") OR ~Offer("Shell.SaveAliases") OR ~Offer("Shell.Start") OR ~Offer("Shell.RunFile") THEN RETURN FALSE END
 			END;
 			IF ~file & (aliases # NIL) & ~aliases.Names(Offer) THEN RETURN FALSE END;
 			IF matches > 1 THEN RETURN IO.WriteLine(1,"") = 0 END;

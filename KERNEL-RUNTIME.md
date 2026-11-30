@@ -316,6 +316,12 @@ Their qualified forms are `Shell.LoadAliases` and `Shell.SaveAliases`.
 prompt, `-c`, or a direct command. Config errors prevent startup; neither
 the config nor the alias file is saved automatically.
 
+`batch` and `Shell.Start` enter a nested shell. `Shell.RunFile file.Tool`
+sources a script first, then enters that shell if the script succeeds.
+Nested shells share aliases, history and jobs. An inner `exit` returns to
+the outer shell. Input and output redirections on the nested shell apply
+only inside it, for example `batch < commands.Tool > output.txt`.
+
 ## Moving from static dispatch to loadable modules
 
 After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:
@@ -499,8 +505,9 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Finish shell parity, including nested interactive shells. Keep the existing `aoe` entry point until
-   the freestanding shell passes the hosted CLI contracts.
+1. Keep the existing `aoe` entry point until the freestanding shell passes
+   the hosted CLI contracts, including the hosted command set and installed
+   module lookup. Shell syntax and session features alone are not parity.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the

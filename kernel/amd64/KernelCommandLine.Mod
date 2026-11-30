@@ -19,6 +19,12 @@ BEGIN RETURN Args.Matches(name,"wait") OR Args.Matches(name,"Shell.Wait") END Is
 PROCEDURE IsSource*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"Shell.Source") OR Args.Matches(name,"source") END IsSource;
 
+PROCEDURE IsBatch*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN Args.Matches(name,"batch") OR Args.Matches(name,"Shell.Start") END IsBatch;
+
+PROCEDURE IsRunFile*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN Args.Matches(name,"Shell.RunFile") END IsRunFile;
+
 PROCEDURE IsAlias*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"alias") OR Args.Matches(name,"Shell.Alias") END IsAlias;
 
@@ -32,7 +38,9 @@ PROCEDURE IsSave*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"savealias") OR Args.Matches(name,"Shell.SaveAliases") END IsSave;
 
 PROCEDURE Stateful*(name: ADDRESS): BOOLEAN;
-BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR IsAlias(name) OR IsUnalias(name) OR IsLoad(name) OR IsSave(name) END Stateful;
+BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR IsBatch(name) OR IsRunFile(name) OR
+	IsAlias(name) OR IsUnalias(name) OR IsLoad(name) OR IsSave(name)
+END Stateful;
 
 (* Parse one pipeline, optionally ending in &; each stage borrows storage. Strip
    matching quotes, including empty quoted words. Outside quotes, blanks

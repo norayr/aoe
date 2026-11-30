@@ -2,10 +2,13 @@ MODULE KernelShellSession;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases, Files := KernelShellFiles,
-	Pipeline := KernelPipeline, Jobs := KernelJobs, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST MaxDepth = 16;
-TYPE Session* = RECORD aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR END;
+TYPE Session* = RECORD
+	aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR; prompt: Prompt
+END;
+	Prompt* = PROCEDURE(VAR s: Session; dispatch: Pipeline.Dispatch): SIGNED64;
 
 PROCEDURE Remember(VAR s: Session; path: ADDRESS): BOOLEAN;
 VAR i: SIGNED32; ch: CHAR;
@@ -49,12 +52,12 @@ BEGIN
 	RETURN result
 END Load;
 
-PROCEDURE Init*(VAR s: Session): SIGNED64;
+PROCEDURE Init*(VAR s: Session; prompt: Prompt): SIGNED64;
 VAR ok: BOOLEAN;
 	PROCEDURE Default(CONST path: ARRAY OF CHAR): BOOLEAN;
 	BEGIN RETURN Remember(s,ADDRESS OF path[0]) END Default;
 BEGIN
-	s.aliases := NIL; s.depth := 0; Jobs.Init(s.jobs); ok := Default("Shell.Alias");
+	s.aliases := NIL; s.depth := 0; s.prompt := prompt; Jobs.Init(s.jobs); ok := Default("Shell.Alias");
 	RETURN Load(s,ADDRESS OF s.aliasPath[0],TRUE)
 END Init;
 
@@ -107,11 +110,31 @@ BEGIN
 	RETURN Source(s,dispatch,path)
 END SourceCommand;
 
+PROCEDURE Nested(VAR s: Session; dispatch: Pipeline.Dispatch; CONST stage: Cmd.Stage): SIGNED64;
+VAR saved: Redir.Saved; result: SIGNED64; runFile: BOOLEAN;
+BEGIN
+	IF s.depth = MaxDepth THEN IO.ErrorLine("kernelcli: shell nesting limit exceeded"); RETURN 2 END;
+	runFile := Cmd.IsRunFile(stage.name);
+	IF runFile THEN
+		IF (stage.args.count # 1) OR Args.Matches(Args.Item(stage.args,0),"") THEN
+			IO.ErrorLine("kernelcli: expected one script filename"); RETURN 2
+		END
+	ELSIF stage.args.count # 0 THEN IO.ErrorLine("kernelcli: batch takes no operands"); RETURN 2 END;
+	IF ~Redir.Begin(stage.files,saved) THEN RETURN 1 END;
+	INC(s.depth); result := 0;
+	IF runFile THEN result := SourceCommand(s,dispatch,stage.args) END;
+	IF result = 0 THEN result := s.prompt(s,dispatch) END;
+	DEC(s.depth);
+	IF ~Redir.Restore(saved) THEN IO.ErrorLine("kernelcli: cannot restore shell descriptors"); RETURN 1 END;
+	RETURN result
+END Nested;
+
 PROCEDURE Control(VAR s: Session; dispatch: Pipeline.Dispatch; CONST stage: Cmd.Stage; tail: ADDRESS; VAR quit: BOOLEAN): SIGNED64;
 VAR name,part: ADDRESS; i,j: SIGNED64; n: SIGNED32; text: ARRAY 4096 OF CHAR; ch: CHAR;
 BEGIN
 	name := stage.name;
 	IF Cmd.IsWait(name) THEN RETURN Jobs.WaitCommand(s.jobs,stage) END;
+	IF Cmd.IsBatch(name) OR Cmd.IsRunFile(name) THEN RETURN Nested(s,dispatch,stage) END;
 	IF (stage.files.input # 0) OR (stage.files.output # 0) THEN
 		IO.ErrorLine("kernelcli: session commands do not take redirections"); RETURN 2
 	END;

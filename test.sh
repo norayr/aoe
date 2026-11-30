@@ -553,6 +553,28 @@ contains 'cannot open alias file'
 if grep -Fq 'default alias' "$tmp/output"; then fail 'ran requested command after config failure'; fi
 rm Shell.Alias
 echo 'PASS: alias persistence and startup scripts in the kernel shell'
+cat > 'nested batch.Tool' <<'SCRIPT'
+alias nested=Echo.Run from-nested
+nested first
+exit
+Echo.Run never-written
+SCRIPT
+printf '%s\n' 'batch < "nested batch.Tool" > "nested result"' 'nested second' > batch
+run "$plugincli" < batch
+printf '%s\n' from-nested second > expected
+cmp expected "$tmp/output" || fail 'nested exit or descriptor restoration'
+printf '%s\n' from-nested first > expected
+cmp expected 'nested result' || fail 'nested batch did not redirect output'
+printf '%s\n' 'nested from-stdin' 'exit' > batch
+run "$plugincli" Shell.RunFile 'nested batch.Tool' < batch
+printf '%s\n' from-nested first from-nested from-stdin > expected
+cmp expected "$tmp/output" || fail 'Shell.RunFile did not carry script aliases into its shell'
+printf '%s\n' 'Shell.Start < loop-batch.Tool' > loop-batch.Tool
+reject_code=0
+timeout 15 "$plugincli" Shell.Source loop-batch.Tool > "$tmp/output" 2>&1 || reject_code=$?
+[ "$reject_code" -eq 2 ] || fail 'failed to reject recursive Shell.Start'
+contains 'shell nesting limit exceeded'
+echo 'PASS: nested kernel shell, shared aliases and scoped redirections'
 run "$plugincli" -c "Echo.Run 'two words' '' -- --kernel-abi"
 printf '%s\n' 'two words' '' -- --kernel-abi > expected
 cmp expected "$tmp/output" || fail 'named command lost parsed operands'
