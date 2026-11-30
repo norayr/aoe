@@ -3,10 +3,10 @@ MODULE KernelCommandLine;
 
 IMPORT SYSTEM, Args := KernelArguments, R := KernelRedirection, KernelIO;
 
-CONST MaxStages* = 16;
+CONST MaxStages* = 16; MaxWords* = 64;
 TYPE Stage* = RECORD name*: ADDRESS; args*: Args.List; files*: R.Files END;
 	Storage* = RECORD
-		text: ARRAY 4096 OF CHAR; words: ARRAY 64 OF ADDRESS;
+		text: ARRAY 4096 OF CHAR; words: ARRAY MaxWords OF ADDRESS;
 		stages*: ARRAY MaxStages OF Stage; count-: SIGNED32; background-: BOOLEAN
 	END;
 
@@ -15,6 +15,12 @@ BEGIN RETURN Args.Matches(name,"exit") OR Args.Matches(name,"quit") END IsExit;
 
 PROCEDURE IsWait*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"wait") OR Args.Matches(name,"Shell.Wait") END IsWait;
+
+PROCEDURE IsSource*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN Args.Matches(name,"Shell.Source") OR Args.Matches(name,"source") END IsSource;
+
+PROCEDURE Stateful*(name: ADDRESS): BOOLEAN;
+BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR Args.Matches(name,"alias") OR Args.Matches(name,"unalias") END Stateful;
 
 (* Parse one pipeline, optionally ending in &; each stage borrows storage. Strip
    matching quotes, including empty quoted words. Outside quotes, blanks
@@ -91,8 +97,8 @@ BEGIN
 	IF ~Finish() THEN RETURN FALSE END;
 	IF ~EndStage(FALSE) THEN RETURN FALSE END;
 	FOR i := 0 TO storage.count-1 DO
-		IF (storage.background OR (storage.count # 1)) & (IsExit(storage.stages[i].name) OR IsWait(storage.stages[i].name)) THEN
-			KernelIO.ErrorLine("kernelcli: exit and wait cannot be piped or backgrounded"); RETURN FALSE
+		IF (storage.background OR (storage.count # 1)) & Stateful(storage.stages[i].name) THEN
+			KernelIO.ErrorLine("kernelcli: session commands cannot be piped or backgrounded"); RETURN FALSE
 		END
 	END;
 	RETURN TRUE

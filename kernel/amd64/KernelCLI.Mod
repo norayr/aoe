@@ -1,7 +1,7 @@
 MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Line := KernelCommandLine, B := KernelBuiltinNames, Pipeline := KernelPipeline, Jobs := KernelJobs,
+IMPORT Args := KernelArguments, Line := KernelCommandLine, B := KernelBuiltinNames, Shell := KernelShellSession,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelIO, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Dispatch(name: ADDRESS; CONST operands: Args.List): SIGNED64;
@@ -18,6 +18,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli --modules   (lists modules with typed commands)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli   (prompt with Tab completion, or command lines on stdin)") # 0) OR
 			(KernelIO.WriteLine(1, "       prompt/batch: append & to run in background; wait joins all jobs") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli Shell.Source script.Tool   (runs a script)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		RETURN 0
 	END;
@@ -34,17 +35,17 @@ BEGIN
 END Dispatch;
 
 PROCEDURE Main(): SIGNED64;
-VAR name: ADDRESS; operands: Args.List; storage: Line.Storage; jobs: Jobs.Session;
+VAR name: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result: SIGNED64;
 BEGIN
 	name := Args.At(1); IF name = 0 THEN RETURN KernelPrompt.Run(Dispatch) END;
 	IF Args.Matches(name, "-c") THEN
 		IF Args.count # 3 THEN KernelIO.ErrorLine("kernelcli: -c requires one command string"); RETURN 2 END;
-		IF ~Line.Parse(Args.At(2),storage) THEN RETURN 2 END;
-		IF Line.IsWait(storage.stages[0].name) THEN Jobs.Init(jobs); RETURN Jobs.WaitCommand(jobs,storage.stages[0]) END;
-		IF (storage.count = 1) & ~storage.background THEN RETURN Pipeline.Invoke(Dispatch,storage.stages[0]) END;
-		RETURN Pipeline.Run(Dispatch,storage)
+		Shell.Init(session); result := Shell.Execute(session,Dispatch,Args.At(2),TRUE,quit); RETURN Shell.Finish(session,result)
 	END;
 	Args.Slice(2,operands);
+	IF Line.IsSource(name) THEN
+		Shell.Init(session); result := Shell.SourceCommand(session,Dispatch,operands); RETURN Shell.Finish(session,result)
+	END;
 	RETURN Dispatch(name,operands)
 END Main;
 

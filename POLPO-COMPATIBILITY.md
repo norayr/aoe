@@ -16,8 +16,9 @@ aoe's adapted regex module, which contains fixes absent from the original.
 ## Work needed
 
 * Define the intended language dialect and integer, real, character, set,
-  pointer and array semantics. On polpo x86, `SHORTINT`, `INTEGER`, `LONGINT`,
-  `HUGEINT`, `REAL` and `LONGREAL` are 8, 16, 32, 64, 32 and 64 bits. The aoe
+  pointer and array semantics. The compatibility target is polpo's one-byte
+  `CHAR`, 16-bit `INTEGER`, 32-bit `LONGINT` and 64-bit `HUGEINT`. On polpo x86,
+  `SHORTINT`, `REAL` and `LONGREAL` are 8, 32 and 64 bits. The aoe
   compiler adds `SHORTINT`, `LONGINT`, `HUGEINT` and `LONGREAL` as aliases to
   `SIGNED8`, `SIGNED32`, `SIGNED64` and `FLOAT64`, respectively. It retains
   aoe amd64's 32-bit `INTEGER`, 64-bit `LONGINTEGER` and 64-bit `REAL`.
@@ -47,3 +48,13 @@ are intentionally exempt. The goal is to make the legacy names match polpo,
 including 16-bit `INTEGER`, once the A2 code and module interfaces are ready.
 Grow the fixture suite from real polpo modules and address demonstrated gaps;
 changes to polpo's own tree are not required.
+
+After the shell handoff, use polpo's console editor `none` as an end-to-end
+source compatibility target. Fox already supports type-bound procedures;
+the editor also needs compatible file and text operations, terminal modes,
+command arguments and output, and symbol browsing (`browser.ShowDef`) for
+source completion. In particular, polpo's `Texts` pulls in `Display` and
+`Fonts` even for console programs, as described in polpo's `programming.md`.
+Keep the text and file services usable without a UI backend rather than
+making the desktop a prerequisite for the editor. This is a separate target
+from continued development of the Active Oberon runtime.

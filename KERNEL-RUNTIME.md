@@ -287,6 +287,26 @@ session holds up to 64 jobs between waits. EOF and `exit` also wait for jobs;
 `-c` waits before returning even with a trailing `&`. Full terminal job
 control (separate process groups, stopping and resuming jobs) is not provided.
 
+Aliases and scripts share state with the shell that runs them:
+
+```text
+alias say='Echo.Run "two words"'
+say extra
+alias
+unalias say
+Shell.Source "commands with spaces.Tool"
+```
+
+Aliases are session-local and complete with Tab in command position. An
+alias can add operands and reference another alias, but cannot introduce
+operators or replace a session command. The first bare `alias` lists the
+definitions; `alias name` or `unalias name` removes one. `Shell.Source`
+(also `source`) accepts one filename. It can also be called directly as
+`./kernelcli Shell.Source file.Tool`. The script reads its own file, not
+stdin. Blank lines and lines beginning with `#` after whitespace are ignored.
+Nested scripts share jobs and aliases; a failure stops that script, and
+`exit` inside a script returns to its caller. Script nesting is limited to 16.
+
 ## Moving from static dispatch to loadable modules
 
 After building `cli.Tool`, inspect a binary A2 object without a `.Sym` file:
@@ -470,12 +490,22 @@ sharing the v8 container does not make their runtimes interchangeable.
 
 Next steps:
 
-1. Add command aliases and script sourcing to the kernel shell.
+1. Finish shell parity, including alias persistence, startup configuration,
+   and nested interactive shells. Keep the existing `aoe` entry point until
+   the freestanding shell passes the hosted CLI contracts.
 2. Bring up the services needed by more commands, including files, streams,
    heap/root management and full module metadata. Keep the compiler and linker
    loadable rather than requiring every tool in the initial image. Switch the
    default `aoe` name only after the new runner can run the CLI suite and rebuild
-   itself; keep the working hosted bootstrap available as `aoe-libc` then.
+   itself; keep the working libc-backed bootstrap available as `aoec` then.
+3. Keep both deployment modes: load a command's `.Obj` with `aoe`, or build
+   the same application into a standalone, libc-free Linux ELF with
+   `program.Make`. Polpo's `programming.md` describes the model: select a
+   module body or an exported command, link its dependency closure, and
+   optionally select a different target architecture. The bootstrap can
+   produce such ELFs today with the build tools; `program.Make` is still to
+   be implemented. Keep core libraries usable from the CLI without GUI
+   imports; add UI services in a separate layer.
 
 Target objects and runtime exports must match the target CPU. Test amd64
 natively; use QEMU when bringing up a different architecture. Each target

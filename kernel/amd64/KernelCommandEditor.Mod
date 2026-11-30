@@ -1,7 +1,7 @@
 MODULE KernelCommandEditor;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Names := KernelCommandNames, B := KernelBuiltinNames, List := KernelCommandList,
+IMPORT Args := KernelArguments, Names := KernelCommandNames, B := KernelBuiltinNames, List := KernelCommandList, Aliases := KernelAliases,
 	Paths := KernelPathCompletion, IO := KernelIO;
 
 TYPE Line* = ARRAY 4096 OF CHAR;
@@ -89,8 +89,8 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			END
 		END Token;
 
-		PROCEDURE Complete*(VAR line: Line; VAR len, cursor: SIGNED32): BOOLEAN;
-		VAR start, end, i, dot, shift, back: SIGNED32; target: Names.Target; result: SIGNED64; file,dir: BOOLEAN; quote,ch: CHAR;
+		PROCEDURE Complete*(VAR line: Line; VAR len, cursor: SIGNED32; aliases: Aliases.Table): BOOLEAN;
+			VAR start, end, i, dot, shift, back: SIGNED32; target: Names.Target; result: SIGNED64; file,dir,module: BOOLEAN; quote,ch: CHAR;
 		BEGIN
 			Token(line,cursor,start,end,file); matches := 0; back := 0;
 			dot := -1; i := 0; WHILE prefix[i] # 0X DO IF prefix[i] = '.' THEN dot := i END; INC(i) END;
@@ -99,13 +99,16 @@ TYPE Line* = ARRAY 4096 OF CHAR;
 			ELSIF dot < 0 THEN
 				result := List.ModuleNames(catalog,Module,TRUE);
 				IF ~Offer("KernelCopy.") OR ~Offer("KernelObjects.") OR ~Offer("KernelWC.") OR ~Offer("exit") OR ~Offer("quit") OR
-					~Offer("wait") OR ~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
+					~Offer("wait") OR ~Offer("alias") OR ~Offer("unalias") OR ~Offer("source") OR ~Offer("Shell.") OR
+					~Offer("--help") OR ~Offer("--modules") THEN RETURN FALSE END
 			ELSE
 				prefix[dot] := 0X;
-				IF ~Names.Parse(ADDRESS OF prefix[0],target) OR (target.proc[0] # 0X) THEN RETURN TRUE END;
-				prefix[dot] := '.'; result := List.Commands(catalog,target,ProcedureName,TRUE);
-				IF ~Offer(B.Copy) OR ~Offer(B.WC) OR ~Offer(B.Inspect) OR ~Offer(B.Check) OR ~Offer(B.Relocate) OR ~Offer(B.Run) THEN RETURN FALSE END
+				module := Names.Parse(ADDRESS OF prefix[0],target) & (target.proc[0] = 0X);
+				prefix[dot] := '.'; IF module THEN result := List.Commands(catalog,target,ProcedureName,TRUE) END;
+				IF ~Offer(B.Copy) OR ~Offer(B.WC) OR ~Offer(B.Inspect) OR ~Offer(B.Check) OR ~Offer(B.Relocate) OR ~Offer(B.Run) OR
+					~Offer("Shell.Source") OR ~Offer("Shell.Wait") THEN RETURN FALSE END
 			END;
+			IF ~file & (aliases # NIL) & ~aliases.Names(Offer) THEN RETURN FALSE END;
 			IF matches > 1 THEN RETURN IO.WriteLine(1,"") = 0 END;
 			IF matches = 1 THEN
 				IF file THEN

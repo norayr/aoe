@@ -1,7 +1,7 @@
 MODULE KernelPrompt;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Cmd := KernelCommandLine, Pipeline := KernelPipeline, Jobs := KernelJobs,
+IMPORT Pipeline := KernelPipeline, Jobs := KernelJobs, Shell := KernelShellSession,
 	E := KernelCommandEditor, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Linux amd64 kernel termios (TCGETS/TCSETS), not libc's struct. *)
@@ -23,14 +23,14 @@ END Redraw;
 
 (* 0 = submit, 1 = EOF, 2 = reject entire line, -1 = I/O error. Never read
    ahead into the input that belongs to the foreground command. *)
-PROCEDURE Read(editor: E.Editor; tty: BOOLEAN; VAR line: E.Line; VAR jobs: Jobs.Session): SIGNED32;
+PROCEDURE Read(editor: E.Editor; tty: BOOLEAN; VAR line: E.Line; VAR session: Shell.Session): SIGNED32;
 VAR key: ARRAY 1 OF CHAR; n: SIGNED64; cursor,len,i,escape: SIGNED32; overflow: BOOLEAN; ch: CHAR;
 BEGIN
 	len := 0; cursor := 0; escape := 0; overflow := FALSE; line[0] := 0X;
 	IF tty THEN editor.BeginLine END;
 	IF tty & (IO.WriteAll(1,"> ",2) # 0) THEN RETURN -1 END;
 	LOOP
-		IF ~Jobs.Ready(jobs) THEN RETURN -1 END;
+		IF ~Jobs.Ready(session.jobs) THEN RETURN -1 END;
 		n := IO.Read(0,key); IF n < 0 THEN RETURN -1 END;
 		IF n = 0 THEN IF len = 0 THEN RETURN 1 END; EXIT END;
 		ch := key[0]; IF (ch = 0AX) OR (ch = 0DX) THEN EXIT END;
@@ -47,7 +47,7 @@ BEGIN
 				escape := 0
 			END
 		ELSIF tty & (ch = 1BX) THEN escape := 1
-		ELSIF tty & (ch = 09X) THEN IF ~editor.Complete(line,len,cursor) THEN RETURN -1 END
+		ELSIF tty & (ch = 09X) THEN IF ~editor.Complete(line,len,cursor,session.aliases) THEN RETURN -1 END
 		ELSIF tty & ((ch = 8X) OR (ch = 7FX)) THEN
 			IF cursor > 0 THEN DEC(cursor); DEC(len); FOR i := cursor TO len DO line[i] := line[i+1] END END
 		ELSIF (ch >= ' ') OR (~tty & (ch = 09X)) THEN
@@ -64,41 +64,30 @@ BEGIN
 END Read;
 
 PROCEDURE Run*(dispatch: Pipeline.Dispatch): SIGNED64;
-VAR saved,editing: Term; tty: BOOLEAN; editor: E.Editor; line: E.Line; state,i: SIGNED32;
-	storage: Cmd.Storage; jobs: Jobs.Session; name: ADDRESS; result,last: SIGNED64;
-
-	PROCEDURE Finish(status: SIGNED64): SIGNED64;
-	VAR code: SIGNED64;
-	BEGIN code := Jobs.Wait(jobs); IF status # 0 THEN RETURN status ELSE RETURN code END END Finish;
+VAR saved,editing: Term; tty,quit: BOOLEAN; editor: E.Editor; line: E.Line; state,i: SIGNED32;
+	session: Shell.Session; result,last: SIGNED64;
 BEGIN
-	tty := Terminal(5401H,saved) = 0; last := 0; Jobs.Init(jobs);
+	tty := Terminal(5401H,saved) = 0; last := 0; Shell.Init(session);
 	IF tty THEN
 		NEW(editor); IF editor = NIL THEN RETURN 1 END;
 		editing := saved; editing.local := editing.local-{0,1,3,6,15}; EXCL(editing.input,10);
 		editing.cc[6] := 1X; editing.cc[5] := 0X
 	END;
 	LOOP
-		IF tty & (Terminal(5402H,editing) # 0) THEN RETURN Finish(1) END;
-		state := Read(editor,tty,line,jobs);
-		IF tty & (Terminal(5402H,saved) # 0) THEN RETURN Finish(1) END;
-		IF state < 0 THEN RETURN Finish(1) ELSIF state = 1 THEN RETURN Finish(last) END;
+		IF tty & (Terminal(5402H,editing) # 0) THEN RETURN Shell.Finish(session,1) END;
+		state := Read(editor,tty,line,session);
+		IF tty & (Terminal(5402H,saved) # 0) THEN RETURN Shell.Finish(session,1) END;
+		IF state < 0 THEN RETURN Shell.Finish(session,1) ELSIF state = 1 THEN RETURN Shell.Finish(session,last) END;
 		result := state;
 		IF state = 0 THEN
 			i := 0; WHILE (line[i] = ' ') OR (line[i] = 09X) DO INC(i) END;
 			IF line[i] # 0X THEN
 				IF tty THEN editor.Remember(line) END;
-				IF Cmd.Parse(ADDRESS OF line[i],storage) THEN
-					name := storage.stages[0].name;
-					IF Cmd.IsExit(name) THEN
-						IF Jobs.Plain(storage.stages[0]) THEN RETURN Finish(last) END;
-						IO.ErrorLine("kernelcli: exit takes no operands or redirections"); result := 2
-					ELSIF Cmd.IsWait(name) THEN result := Jobs.WaitCommand(jobs,storage.stages[0])
-					ELSIF storage.background THEN result := Jobs.Start(jobs,dispatch,storage)
-					ELSE result := Pipeline.Run(dispatch,storage) END
-				ELSE result := 2 END
+				result := Shell.Execute(session,dispatch,ADDRESS OF line[i],FALSE,quit);
+				IF quit THEN RETURN Shell.Finish(session,last) END
 			END
 		END;
-		IF result # 0 THEN last := result; IF ~tty THEN RETURN Finish(last) END END
+		IF result # 0 THEN last := result; IF ~tty THEN RETURN Shell.Finish(session,last) END END
 	END
 END Run;
 

@@ -486,6 +486,49 @@ run "$plugincli" < batch
 printf 'two words\nsecond\n' > expected
 cmp expected "$tmp/output" || fail 'prompt or word splitting in kernel batch mode'
 echo 'PASS: hosted and kernel prompts handling the same completion and editing keystrokes'
+cat > 'inner script.Tool' <<'SCRIPT'
+# A sourced script shares the caller's alias table and job list.
+alias greet='Echo.Run "two words"'
+alias chain=greet middle
+chain '' tail | KernelCopy.Run > sourced-output &
+exit
+Echo.Run never-written
+SCRIPT
+cat > outer.Tool <<'SCRIPT'
+Shell.Source "inner script.Tool"
+wait
+KernelCopy.Run sourced-output
+chain final
+alias
+unalias greet chain
+alias
+SCRIPT
+run "$plugincli" Shell.Source outer.Tool
+printf '%s\n' 'two words' middle '' tail 'two words' middle final \
+    'alias chain=greet middle' 'alias greet=Echo.Run "two words"' > expected
+cmp expected "$tmp/output" || fail 'nested source or alias expansion changed arguments or session state'
+printf 'Shell.Source "inner script.Tool"\r\nwait\nalias gone=Echo.Run\nalias gone  \nalias\nchain end' > batch
+run "$plugincli" < batch
+printf '%s\n' 'alias chain=greet middle' 'alias greet=Echo.Run "two words"' 'two words' middle end > expected
+cmp expected "$tmp/output" || fail 'batch alias removal, line endings or sourcing'
+printf '%s\n' 'alias a=b' 'alias b=a' 'a > untouched' > cycle.Tool
+reject_code=0
+timeout 15 "$plugincli" Shell.Source cycle.Tool > "$tmp/output" 2>&1 || reject_code=$?
+[ "$reject_code" -eq 2 ] || fail 'failed to reject alias cycle'
+contains 'alias expansion cycle'
+[ ! -e untouched ] || fail 'alias cycle created redirected output'
+printf '%s\n' 'Shell.Source recursive.Tool' > recursive.Tool
+reject_code=0
+timeout 15 "$plugincli" -c 'source recursive.Tool' > "$tmp/output" 2>&1 || reject_code=$?
+[ "$reject_code" -eq 2 ] || fail 'failed to reject recursive source'
+contains 'script nesting limit exceeded'
+reject "$plugincli" Shell.Source absent.Tool
+contains 'cannot open script'
+printf '%s\n' 'KernelCopy.Run' > consume.Tool
+printf 'data from stdin\n' > input-data
+run "$plugincli" Shell.Source consume.Tool < input-data
+cmp input-data "$tmp/output" || fail 'script and command stdin were not independent'
+echo 'PASS: expanding aliases and sourcing scripts in the kernel shell session'
 run "$plugincli" -c "Echo.Run 'two words' '' -- --kernel-abi"
 printf '%s\n' 'two words' '' -- --kernel-abi > expected
 cmp expected "$tmp/output" || fail 'named command lost parsed operands'
