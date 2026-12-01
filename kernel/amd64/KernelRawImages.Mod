@@ -104,6 +104,7 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
 			call: Run; dispatch: Command; address: ADDRESS; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
+			previous: Args.List;
 		BEGIN
 			IF (signature # Names.Typed) & (signature # Names.Plain) & (signature # Names.Status) THEN RETURN FALSE END;
 			entry := location[slot].section;
@@ -148,9 +149,11 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 						END
 					END;
 					address := base+blocks[entry].target+location[slot].offset;
+					IF signature # Names.Status THEN previous := operands; Args.Swap(previous) END;
 					IF signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
 					ELSIF signature = Names.Plain THEN init := SYSTEM.VAL(Init,address); init(); status := 0
-					ELSE call := SYSTEM.VAL(Run,address); status := call() END
+					ELSE call := SYSTEM.VAL(Run,address); status := call() END;
+					IF signature # Names.Status THEN Args.Swap(previous) END
 				END
 			END;
 			RETURN (Sys.Call3(11,base,pos,0) = 0) & ok

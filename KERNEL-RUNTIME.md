@@ -430,7 +430,8 @@ modules. Startup and termination sections are unsupported.
 ### Calling the runner's I/O from a plugin
 
 `KernelObjects.Run` treats `KernelIO` and `KernelArguments` as already loaded.
-It exposes `KernelIO.WriteLine`, `KernelIO.WriteAll` and `KernelArguments.Item`.
+It exposes `KernelIO.WriteLine`, `KernelIO.WriteAll`, `KernelArguments.Item`
+and `KernelArguments.CurrentItem`.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
@@ -486,11 +487,18 @@ checks the Fox fingerprint for one of two exported procedure signatures:
 
 - `PROCEDURE Run*(CONST args: KernelArguments.List): SIGNED32` receives every
   following word as an operand, including `--`, and returns an exit status.
-- `PROCEDURE Run*` takes no operands and returns status 0 on normal return.
-  This supports the parameterless command form used by hosted aoe and polpo,
-  but does not yet provide their implicit command argument APIs.
+- `PROCEDURE Run*` returns status 0 on normal return. It can read operands
+  through `KernelArguments.CurrentItem(index: SIGNED64): ADDRESS`. The
+  zero-based lookup returns the address of a NUL-terminated word, or zero
+  when the index is out of range. An empty operand has a nonzero address.
+  This is the kernel argument view, not yet polpo's `Texts.OpenArgs` interface.
 
-Both forms work in `-c` command lines, scripts, and pipelines.
+Both forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`
+returns zero during module initialization. The loader binds the
+decoded operands just for the synchronous command call and restores the
+previous view before unloading. The caller must not modify or retain the
+borrowed strings. For example, compile `../../examples/commands/PlainEcho.Mod`
+after `Echo.Mod` and run `./kernelcli PlainEcho.Run 'two words' '' last`.
 
 A bare module name lists the commands declared by that object:
 

@@ -7,6 +7,8 @@ VAR count-: SIGNED64; argv: ADDRESS;
 
 TYPE List* = RECORD count-: SIGNED64; items: ADDRESS END;
 
+VAR current: List;
+
 (* Link this opening before the application entry. Linux places argc at
    the initial rsp, followed by argv pointers. Capture them before any call. *)
 PROCEDURE {OPENING} Capture;
@@ -55,6 +57,16 @@ BEGIN
 	IF (index < 0) OR (index >= args.count) THEN RETURN 0 END;
 	SYSTEM.GET(args.items + index*SIZEOF(ADDRESS), text); RETURN text
 END Item;
+
+(* The current command's operands, not the process argv. Zero means no
+   operand at this index; an empty word has a nonzero, borrowed address. *)
+PROCEDURE CurrentItem*(index: SIGNED64): ADDRESS;
+BEGIN RETURN Item(current,index) END CurrentItem;
+
+(* Loader-only binding for a synchronous call. Not a resident export. *)
+PROCEDURE Swap*(VAR args: List);
+VAR previous: List;
+BEGIN previous := current; current := args; args := previous END Swap;
 
 PROCEDURE Matches*(text: ADDRESS; CONST literal: ARRAY OF CHAR): BOOLEAN;
 VAR i: SIGNED64; ch: CHAR;

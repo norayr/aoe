@@ -447,12 +447,17 @@ if grep -Fq 'bad command initialized' "$tmp/output"; then fail 'called initializ
 echo 'PASS: passing borrowed operands to typed kernel commands through argv and -c'
 mkdir -p named/obj/amd64
 cp obj/amd64/Echo.Obj named/obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/commands/PlainEcho.Mod"
+cp obj/amd64/PlainEcho.Obj named/obj/amd64/
 cat > Words.Mod <<'MODULE'
 MODULE Words;
 IMPORT Args := KernelArguments, Echo, KernelIO;
 VAR status: SIGNED64;
 PROCEDURE Print*(CONST words: Args.List): SIGNED32;
-BEGIN RETURN Echo.Run(words) END Print;
+BEGIN
+  IF (Args.CurrentItem(0) # Args.Item(words,0)) OR (Args.CurrentItem(words.count) # 0) THEN RETURN 1 END;
+  RETURN Echo.Run(words)
+END Print;
 PROCEDURE Count*(CONST words: Args.List): SIGNED32;
 BEGIN RETURN SIGNED32(words.count) END Count;
 PROCEDURE Other*(): SIGNED32;
@@ -461,7 +466,10 @@ PROCEDURE Ping*;
 BEGIN status := KernelIO.WriteLine(1,"pong") END Ping;
 PROCEDURE Scalar*(n: SIGNED32);
 BEGIN status := n END Scalar;
-BEGIN status := KernelIO.WriteLine(2,"Words initialized") END Words.
+BEGIN
+  IF Args.CurrentItem(0) = 0 THEN status := KernelIO.WriteLine(2,"Words initialized")
+  ELSE status := KernelIO.WriteLine(2,"initializer saw command operands") END
+END Words.
 MODULE
 run "$runner" Compiler.Compile -p=KernelAMD64 Words.Mod
 cp obj/amd64/Words.Obj named/obj/amd64/
@@ -597,11 +605,15 @@ cmp expected "$tmp/output" || fail 'parameterless command dispatch or result'
 run "$plugincli" -c 'Words.Ping | Shell.Copy > plain-command-output'
 printf 'pong\n' > expected
 cmp expected plain-command-output || fail 'parameterless command in a pipeline'
-reject_code=0
-timeout 15 "$plugincli" Words.Ping '' > "$tmp/output" 2>&1 || reject_code=$?
-[ "$reject_code" -eq 2 ] || fail 'parameterless command accepted empty operand or reported wrong status'
-contains 'parameterless command takes no operands'
-if grep -Fq 'Words initialized' "$tmp/output"; then fail 'parameterless command initialized before operand validation'; fi
+printf '%s\n' 'two words' '' -- --kernel-abi > expected
+run "$plugincli" PlainEcho.Run 'two words' '' -- --kernel-abi
+cmp expected "$tmp/output" || fail 'implicit argument view lost argv boundaries'
+run "$plugincli" -c "PlainEcho.Run 'two words' '' -- --kernel-abi | Shell.Copy"
+cmp expected "$tmp/output" || fail 'implicit argument view lost pipeline operand boundaries'
+run "$plugincli" PlainEcho.Run
+[ ! -s "$tmp/output" ] || fail 'implicit argument view included runner arguments with no operands'
+rm obj/amd64/PlainEcho.Obj
+echo 'PASS: borrowing current operands in parameterless commands without exposing them to initializers'
 for entry in Words.Other Words.Scalar Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi

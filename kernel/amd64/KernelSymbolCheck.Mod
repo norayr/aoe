@@ -161,9 +161,6 @@ BEGIN
 			ELSE KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32") END;
 			RETURN 1
 		END;
-		IF (table.signature = Names.Plain) & (operands.count # 0) THEN
-			KernelIO.ErrorLine("kernelcli: parameterless command takes no operands"); RETURN 2
-		END;
 		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
 		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
 		IF ~image.Invoke(table.pluginSlot,sorted,q.count,table.signature,operands,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
