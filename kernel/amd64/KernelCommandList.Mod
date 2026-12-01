@@ -16,7 +16,7 @@ TYPE Offer* = B.Offer;
 			IF ~quiet THEN KernelIO.ErrorLine("incompatible kernel ABI marker") END; RETURN -1
 		END;
 		IF (kind = S.CodeAlias) & (name[0] = h.offers.entry[0][0]) & (name[1] >= 0) & (name[2] = -1) &
-			H.Format(h,name,text) & Names.Parse(ADDRESS OF text[0],candidate) & (fp = candidate.fingerprint) THEN
+			H.Format(h,name,text) & Names.Parse(ADDRESS OF text[0],candidate) & (Names.Match(candidate,fp) # Names.NoEntry) THEN
 			IF probing THEN count := 1 (* only need to know whether a command exists *)
 			ELSE
 				IF count = LEN(procedures) THEN IF ~quiet THEN KernelIO.ErrorLine("command list limit exceeded") END; RETURN -1 END;

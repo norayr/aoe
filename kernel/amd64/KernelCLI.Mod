@@ -20,7 +20,7 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli KernelObjects.Run KernelPlugin.Obj [dependency.Obj ...] [-- [operand ...]]") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Module.Procedure [operand ...]   (loads obj/amd64/Module.Obj)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Module   (lists commands without running the module)") # 0) OR
-			(KernelIO.WriteLine(1, "       kernelcli --modules   (lists modules with typed commands)") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli --modules   (lists modules with callable commands)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli   (prompt with Tab completion, or command lines on stdin)") # 0) OR
 			(KernelIO.WriteLine(1, "       prompt/batch: append & to run in background; wait joins all jobs") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Shell.Source script.Tool   (runs a script)") # 0) OR

@@ -457,6 +457,10 @@ PROCEDURE Count*(CONST words: Args.List): SIGNED32;
 BEGIN RETURN SIGNED32(words.count) END Count;
 PROCEDURE Other*(): SIGNED32;
 BEGIN RETURN 0 END Other;
+PROCEDURE Ping*;
+BEGIN status := KernelIO.WriteLine(1,"pong") END Ping;
+PROCEDURE Scalar*(n: SIGNED32);
+BEGIN status := n END Scalar;
 BEGIN status := KernelIO.WriteLine(2,"Words initialized") END Words.
 MODULE
 run "$runner" Compiler.Compile -p=KernelAMD64 Words.Mod
@@ -587,7 +591,18 @@ else [ "$?" -eq 3 ] || fail 'pipeline did not return the leftmost failed status'
 printf '%s\n' 'Words.Count one two three | Words.Count one &' 'Words.Count one two &' 'Shell.Wait' > batch
 if timeout 15 "$plugincli" < batch > "$tmp/output" 2>&1; then fail 'wait lost a failed background status'
 else [ "$?" -eq 3 ] || fail 'wait did not return the first failed job and stage'; fi
-for entry in Words.Other Words.Missing; do
+run "$plugincli" Words.Ping
+printf '%s\n' 'Words initialized' pong > expected
+cmp expected "$tmp/output" || fail 'parameterless command dispatch or result'
+run "$plugincli" -c 'Words.Ping | Shell.Copy > plain-command-output'
+printf 'pong\n' > expected
+cmp expected plain-command-output || fail 'parameterless command in a pipeline'
+reject_code=0
+timeout 15 "$plugincli" Words.Ping '' > "$tmp/output" 2>&1 || reject_code=$?
+[ "$reject_code" -eq 2 ] || fail 'parameterless command accepted empty operand or reported wrong status'
+contains 'parameterless command takes no operands'
+if grep -Fq 'Words initialized' "$tmp/output"; then fail 'parameterless command initialized before operand validation'; fi
+for entry in Words.Other Words.Scalar Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi
 done
@@ -603,7 +618,7 @@ echo 'PASS: selecting named commands from trusted amd64 objects before initializ
 rm obj/amd64/Echo.Obj   # Words imports Echo; discovery reads only Words.Obj.
 run "$plugincli" -c 'Words'
 LC_ALL=C sort "$tmp/output" > listed
-printf '%s\n' Words.Count Words.Print > expected
+printf '%s\n' Words.Count Words.Ping Words.Print > expected
 cmp expected listed || fail 'listing ran an initializer or included a non-command'
 reject "$plugincli" Imposter
 contains 'cannot read command list for requested module'
@@ -614,7 +629,7 @@ LC_ALL=C sed 's/linux-amd64-v1/linux-amd64-v2/g' ../obj/amd64/Words.Obj > obj/am
 reject sh -c 'exec "$1" Words > listed' sh "$plugincli"
 contains 'incompatible kernel ABI marker'
 [ ! -s listed ] || fail 'listed commands from an incompatible ABI'
-echo 'PASS: listing typed commands from the module object alone without initializer side effects'
+echo 'PASS: listing typed and parameterless commands without initializer side effects'
 mkfifo obj/amd64/Pipe.Obj
 mkdir obj/amd64/Dir.Obj
 ln -s ../absent obj/amd64/Link.Obj

@@ -1,7 +1,7 @@
 MODULE KernelRawImages;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
@@ -99,12 +99,13 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 
 		(* One synchronous, trusted call. Reserve low addresses for Fox absolute32
 		   relocations; the kernel chooses the actual base without MAP_FIXED. *)
-		PROCEDURE Invoke*(slot: SIGNED32; CONST plan: ARRAY OF Initializer; modules: SIGNED32; command: BOOLEAN;
+		PROCEDURE Invoke*(slot: SIGNED32; CONST plan: ARRAY OF Initializer; modules,signature: SIGNED32;
 			CONST operands: Args.List; VAR status: SIGNED32): BOOLEAN;
 		TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
 			call: Run; dispatch: Command; address: ADDRESS; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
 		BEGIN
+			IF (signature # Names.Typed) & (signature # Names.Plain) & (signature # Names.Status) THEN RETURN FALSE END;
 			entry := location[slot].section;
 			IF (blocks[entry].kind # 4) OR (location[slot].offset >= blocks[entry].size) THEN RETURN FALSE END;
 			(* A static @BodyStub is a fall-through fragment, not a procedure.
@@ -147,7 +148,8 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 						END
 					END;
 					address := base+blocks[entry].target+location[slot].offset;
-					IF command THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
+					IF signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
+					ELSIF signature = Names.Plain THEN init := SYSTEM.VAL(Init,address); init(); status := 0
 					ELSE call := SYSTEM.VAL(Run,address); status := call() END
 				END
 			END;

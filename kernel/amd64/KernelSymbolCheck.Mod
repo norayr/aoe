@@ -10,7 +10,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged, command: BOOLEAN;
-		pluginSlot: SIGNED32; init: I.Initializer; target: Names.Target;
+		pluginSlot, signature: SIGNED32; init: I.Initializer; target: Names.Target;
 		runImage: I.Image; (* only Run may bind resident symbols *)
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
@@ -46,7 +46,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Error;
 
 		PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
-		VAR key: ARRAY 1024 OF CHAR; slot: SIGNED32; address: ADDRESS; offered: SIGNED64;
+		VAR key: ARRAY 1024 OF CHAR; slot, entryKind: SIGNED32; address: ADDRESS; offered: SIGNED64;
 		BEGIN
 			IF strict & ~S.CheckMarker(kind,h,name,tagged) THEN
 				KernelIO.ErrorLine("incompatible kernel ABI marker"); RETURN -1
@@ -66,9 +66,10 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 				IF H.SegmentIs(h,name[1],"@Body") THEN init.body := slot
 				ELSIF H.SegmentIs(h,name[1],"@BodyStub") THEN init.stub := slot END
 			END;
-			IF (runImage # NIL) & (kind = S.CodeAlias) & (fp = target.fingerprint) & H.SegmentIs(h,name[0],target.module) &
+			IF (runImage # NIL) & (kind = S.CodeAlias) & H.SegmentIs(h,name[0],target.module) &
 				H.SegmentIs(h,name[1],target.proc) & (name[2] = -1) & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
-				pluginSlot := slot
+				entryKind := Names.Match(target,fp);
+				IF entryKind # Names.NoEntry THEN pluginSlot := slot; signature := entryKind END
 			END;
 			IF kind = S.Reference THEN
 				IF fp # 0 THEN
@@ -155,14 +156,17 @@ BEGIN
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF invoke THEN
 		IF table.pluginSlot < 0 THEN
-			IF target.module[0] # 0X THEN KernelIO.ErrorLine("expected exported command with (CONST args: KernelArguments.List): SIGNED32")
+			IF target.module[0] # 0X THEN KernelIO.ErrorLine("expected exported command without parameters or with (CONST args: KernelArguments.List): SIGNED32")
 			ELSIF table.command THEN KernelIO.ErrorLine("expected exported KernelPlugin.Command(CONST args: KernelArguments.List): SIGNED32")
 			ELSE KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32") END;
 			RETURN 1
 		END;
+		IF (table.signature = Names.Plain) & (operands.count # 0) THEN
+			KernelIO.ErrorLine("kernelcli: parameterless command takes no operands"); RETURN 2
+		END;
 		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
 		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
-		IF ~image.Invoke(table.pluginSlot,sorted,q.count,table.command,operands,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+		IF ~image.Invoke(table.pluginSlot,sorted,q.count,table.signature,operands,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
 		RETURN status
 	END;
 	IF (image # NIL) & ~image.Write() THEN KernelIO.ErrorLine("relocation out of range or image write failed"); RETURN 1 END;

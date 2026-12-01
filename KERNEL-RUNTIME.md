@@ -481,11 +481,16 @@ From `kernel/amd64` after building `cli.Tool`:
 After checking built-ins, `kernelcli Module.Procedure` looks in the current
 project's **trusted** `obj/amd64/Module.Obj` and discovers imports beside it.
 The object must offer `Module`. Both name components must be simple ASCII
-identifiers of at most 127 bytes. The loader checks the named alias against
-the Fox fingerprint for an exported `(CONST args: KernelArguments.List):
-SIGNED32` procedure before initializing modules. A module can export several
-commands with that signature. Every following word is an operand, including
-`--`. The same lookup works in `-c` command lines.
+identifiers of at most 127 bytes. Before initializing modules, the loader
+checks the Fox fingerprint for one of two exported procedure signatures:
+
+- `PROCEDURE Run*(CONST args: KernelArguments.List): SIGNED32` receives every
+  following word as an operand, including `--`, and returns an exit status.
+- `PROCEDURE Run*` takes no operands and returns status 0 on normal return.
+  This supports the parameterless command form used by hosted aoe and polpo,
+  but does not yet provide their implicit command argument APIs.
+
+Both forms work in `-c` command lines, scripts, and pipelines.
 
 A bare module name lists the commands declared by that object:
 
@@ -495,7 +500,7 @@ A bare module name lists the commands declared by that object:
 ```
 
 Listing reads only `obj/amd64/Echo.Obj`. It checks the module name, ABI marker
-and typed code aliases, and prints one qualified name per line after reading
+and callable code aliases, and prints one qualified name per line after reading
 the entire object. A module with no matching commands produces no output.
 No `.Sym`, imports or module initialization are needed; a listed command may
 still have a missing dependency when invoked.
@@ -503,7 +508,7 @@ still have a missing dependency when invoked.
 Use `./kernelcli --modules` to find module names before inspecting one. It
 scans the current project's `obj/amd64/` directory, printing names in ASCII
 order (up to 256 matching modules). Only readable regular `Name.Obj` files
-that offer `Name`, match the kernel ABI and contain a typed command are
+that offer `Name`, match the kernel ABI and contain a callable command are
 listed. Symbolic links and special files are skipped. Like a single-module
 listing, the scan neither resolves imports nor executes module code.
 
