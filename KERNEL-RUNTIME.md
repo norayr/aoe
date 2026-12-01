@@ -491,7 +491,9 @@ checks the Fox fingerprint for one of two exported procedure signatures:
   through `KernelArguments.CurrentItem(index: SIGNED64): ADDRESS`. The
   zero-based lookup returns the address of a NUL-terminated word, or zero
   when the index is out of range. An empty operand has a nonzero address.
-  This is the kernel argument view, not yet polpo's `Texts.OpenArgs` interface.
+  Commands written against polpo's argument API can instead import the
+  loadable `Texts` subset (`Reader`, `OpenArgs`, `Arg`), built by `cli.Tool`.
+  See [Polpo source compatibility](POLPO-COMPATIBILITY.md#command-arguments).
 
 Both forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`
 returns zero during module initialization. The loader binds the

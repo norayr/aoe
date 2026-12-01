@@ -449,6 +449,9 @@ mkdir -p named/obj/amd64
 cp obj/amd64/Echo.Obj named/obj/amd64/
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/commands/PlainEcho.Mod"
 cp obj/amd64/PlainEcho.Obj named/obj/amd64/
+cp "$kernelobj/Texts.Sym" obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/TextArgsProbe.Mod"
+cp "$kernelobj/Texts.Obj" obj/amd64/TextArgsProbe.Obj named/obj/amd64/
 cat > Words.Mod <<'MODULE'
 MODULE Words;
 IMPORT Args := KernelArguments, Echo, KernelIO;
@@ -614,6 +617,16 @@ run "$plugincli" PlainEcho.Run
 [ ! -s "$tmp/output" ] || fail 'implicit argument view included runner arguments with no operands'
 rm obj/amd64/PlainEcho.Obj
 echo 'PASS: borrowing current operands in parameterless commands without exposing them to initializers'
+printf '%s\n' 'two words' '' '~' 'x|y' 'last' > expected
+run "$plugincli" TextArgsProbe.Print 'two words' '' '~' 'x|y' last
+cmp expected "$tmp/output" || fail 'Texts.Arg did not preserve argv boundaries'
+run "$plugincli" -c "TextArgsProbe.Print 'two words' '' '~' 'x|y' last | Shell.Copy"
+cmp expected "$tmp/output" || fail 'Texts.Arg reparsed decoded shell words'
+run "$plugincli" TextArgsProbe.Print
+[ ! -s "$tmp/output" ] || fail 'Texts.Arg exposed runner argv instead of operands'
+run "$plugincli" TextArgsProbe.Check fit long ''
+rm obj/amd64/TextArgsProbe.Obj obj/amd64/Texts.Obj
+echo 'PASS: reading operands through the loadable polpo Texts argument interface'
 for entry in Words.Other Words.Scalar Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi

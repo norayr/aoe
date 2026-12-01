@@ -1,5 +1,6 @@
 # Run after build.Tool in this directory: ../../aoe < cli.Tool
 Compiler.Compile -p=KernelAMD64 KernelArguments.Mod
+Compiler.Compile -p=KernelAMD64 Texts.Mod
 Compiler.Compile -p=KernelAMD64 KernelBuiltinNames.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandNames.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectPaths.Mod

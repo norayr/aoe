@@ -13,6 +13,23 @@ different module named `regex`. This establishes one working example, not
 general Oberon-2 compatibility. In particular, the test does not replace
 aoe's adapted regex module, which contains fixes absent from the original.
 
+## Command arguments
+
+Hosted aoe uses `Commands.Context` and `Streams`; it does not ship an A2
+`Texts` module. The freestanding build now compiles a small, loadable `Texts`
+module for the argument-reading API described in polpo's `programming.md`:
+`Texts.Reader`, `Texts.OpenArgs`, and `Texts.Arg`. It depends only on the
+kernel argument interface and has no dependency on fonts, graphics, or text
+storage. Installing `Texts.Obj` beside a command object is enough at runtime.
+
+`OpenArgs` starts a reader at the first operand. `Arg` copies the next
+already-decoded word, including an empty one, into a caller-owned buffer.
+It returns `FALSE` at end of input or if the word will not fit; when it does
+not fit, it consumes that word and leaves a terminated prefix if the buffer
+has room. Because arguments come from argv rather than an Oberon text,
+a literal `~` in an operand is not a terminator. This is only the command
+argument subset, not a port of polpo's text editor or desktop APIs.
+
 ## Work needed
 
 * Define the intended language dialect and integer, real, character, set,
