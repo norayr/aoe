@@ -449,9 +449,30 @@ mkdir -p named/obj/amd64
 cp obj/amd64/Echo.Obj named/obj/amd64/
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/commands/PlainEcho.Mod"
 cp obj/amd64/PlainEcho.Obj named/obj/amd64/
-cp "$kernelobj/Texts.Sym" obj/amd64/
+cp "$kernelobj/POLPO-Texts.Sym" obj/amd64/
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/TextArgsProbe.Mod"
-cp "$kernelobj/Texts.Obj" obj/amd64/TextArgsProbe.Obj named/obj/amd64/
+cp "$kernelobj/POLPO-Texts.Obj" obj/amd64/TextArgsProbe.Obj named/obj/amd64/
+# This fixture stands in for an independent, unqualified Texts provider.
+cat > Texts.Mod <<'MODULE'
+MODULE Texts;
+PROCEDURE Version*(): SIGNED32;
+BEGIN RETURN 42 END Version;
+END Texts.
+MODULE
+cat > TextNamespaceProbe.Mod <<'MODULE'
+MODULE TextNamespaceProbe;
+IMPORT Native := Texts, Texts IN POLPO, Args := KernelArguments;
+PROCEDURE Check*(CONST args: Args.List): SIGNED32;
+VAR r: Texts.Reader; word: ARRAY 16 OF CHAR;
+BEGIN
+	Texts.OpenArgs(r);
+	IF (Native.Version() # 42) OR ~Texts.Arg(r,word) OR (word[0] # 'p') THEN RETURN 1 END;
+	RETURN 0
+END Check;
+END TextNamespaceProbe.
+MODULE
+run "$runner" Compiler.Compile -p=KernelAMD64 Texts.Mod TextNamespaceProbe.Mod
+cp obj/amd64/Texts.Obj obj/amd64/TextNamespaceProbe.Obj named/obj/amd64/
 cat > Words.Mod <<'MODULE'
 MODULE Words;
 IMPORT Args := KernelArguments, Echo, KernelIO;
@@ -625,8 +646,13 @@ cmp expected "$tmp/output" || fail 'Texts.Arg reparsed decoded shell words'
 run "$plugincli" TextArgsProbe.Print
 [ ! -s "$tmp/output" ] || fail 'Texts.Arg exposed runner argv instead of operands'
 run "$plugincli" TextArgsProbe.Check fit long ''
-rm obj/amd64/TextArgsProbe.Obj obj/amd64/Texts.Obj
-echo 'PASS: reading operands through the loadable polpo Texts argument interface'
+run "$plugincli" TextNamespaceProbe.Check polpo
+mv obj/amd64/POLPO-Texts.Obj saved-polpo.Obj
+reject "$plugincli" TextNamespaceProbe.Check polpo
+contains 'cannot open imported module:'; contains 'POLPO-Texts'
+mv saved-polpo.Obj obj/amd64/POLPO-Texts.Obj
+rm obj/amd64/TextArgsProbe.Obj obj/amd64/TextNamespaceProbe.Obj obj/amd64/Texts.Obj obj/amd64/POLPO-Texts.Obj
+echo 'PASS: reading operands through namespaced polpo Texts alongside an unqualified Texts module'
 for entry in Words.Other Words.Scalar Words.Missing; do
     reject "$plugincli" "$entry"; contains 'expected exported command'
     if grep -Fq 'Words initialized' "$tmp/output"; then fail 'called initializer before validating named entry'; fi

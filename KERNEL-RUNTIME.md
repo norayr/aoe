@@ -408,7 +408,8 @@ echo $?   # 42, returned by the plugin
 Pass `Run` one **trusted native module** path to discover declared imports in
 the same directory. For this example it opens `Measure.Obj`. Each module is
 read once, including shared transitive imports, and its offered name must
-match the requested name. Only simple ASCII identifiers become filenames;
+match the requested name. Only simple ASCII identifiers or Fox's
+`Context-Module` names become filenames;
 `SYSTEM` is intrinsic. The discovery limit is 128 modules. For an explicit
 set of two or more paths, `Run` checks exactly the supplied files as before.
 Use explicit paths for nonresident references absent from `requires`.
@@ -492,7 +493,8 @@ checks the Fox fingerprint for one of two exported procedure signatures:
   zero-based lookup returns the address of a NUL-terminated word, or zero
   when the index is out of range. An empty operand has a nonzero address.
   Commands written against polpo's argument API can instead import the
-  loadable `Texts` subset (`Reader`, `OpenArgs`, `Arg`), built by `cli.Tool`.
+  loadable `POLPO.Texts` subset (`Reader`, `OpenArgs`, `Arg`), built by
+  `cli.Tool` and imported as `Texts IN POLPO`.
   See [Polpo source compatibility](POLPO-COMPATIBILITY.md#command-arguments).
 
 Both forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`

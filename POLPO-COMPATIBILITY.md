@@ -15,12 +15,22 @@ aoe's adapted regex module, which contains fixes absent from the original.
 
 ## Command arguments
 
-Hosted aoe uses `Commands.Context` and `Streams`; it does not ship an A2
-`Texts` module. The freestanding build now compiles a small, loadable `Texts`
-module for the argument-reading API described in polpo's `programming.md`:
-`Texts.Reader`, `Texts.OpenArgs`, and `Texts.Arg`. It depends only on the
-kernel argument interface and has no dependency on fonts, graphics, or text
-storage. Installing `Texts.Obj` beside a command object is enough at runtime.
+Hosted aoe uses `Commands.Context` and `Streams` and does not yet ship A2's
+native Unicode `Texts` module. Keep that name available for an Active Oberon
+port: its `Texts.Text` is a Unicode object, while polpo's `Texts.Text` is a
+pointer to an Oberon text record. The Oberon compatibility code comes from
+or targets polpo-system, not the ETH Oberon subsystem bundled with A2.
+Further text and desktop work is deferred while aoe's lower-level A2 runtime
+and threading move off libc.
+
+For the argument API documented in polpo's `programming.md`, the
+freestanding build compiles the aoe adapter `kernel/amd64/POLPO.Texts.Mod`,
+not polpo's full module. Use
+`IMPORT Texts IN POLPO;` when adapting a polpo client: the calls to
+`Texts.Reader`, `Texts.OpenArgs`, and `Texts.Arg` are unchanged. Fox emits
+`obj/amd64/POLPO-Texts.Obj` and `POLPO-Texts.Sym`; only the `.Obj` is needed
+beside a compiled command at runtime. The module depends on the kernel
+argument interface, not fonts, graphics, or text storage.
 
 `OpenArgs` starts a reader at the first operand. `Arg` copies the next
 already-decoded word, including an empty one, into a caller-owned buffer.

@@ -1,7 +1,7 @@
 MODULE TextArgsProbe;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Texts, KernelIO;
+IMPORT Args := KernelArguments, Texts IN POLPO, KernelIO;
 
 PROCEDURE Print*;
 VAR r: Texts.Reader; word: ARRAY 256 OF CHAR; ignored: SIGNED64;

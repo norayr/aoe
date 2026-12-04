@@ -46,17 +46,22 @@ BEGIN
 END Path;
 
 PROCEDURE Identifier(CONST h: H.Header; CONST name: H.Name; VAR text: ModuleName): BOOLEAN;
-VAR i: SIGNED32; ch: CHAR;
+VAR i: SIGNED32; ch: CHAR; first, qualified: BOOLEAN;
 BEGIN
 	IF (name[1] # -1) OR ~H.Format(h,name,text) THEN RETURN FALSE END;
-	i := 0;
+	(* Fox flattens MODULE Name IN Context into the single module name
+	   Context-Name. Both parts must still be identifiers, not a path. *)
+	i := 0; first := TRUE; qualified := FALSE;
 	WHILE text[i] # 0X DO
 		ch := text[i];
-		IF ~(((ch >= 'A') & (ch <= 'Z')) OR ((ch >= 'a') & (ch <= 'z')) OR (ch = '_') OR
-			((i > 0) & (ch >= '0') & (ch <= '9'))) THEN RETURN FALSE END;
+		IF (ch = '-') & ~first & ~qualified THEN
+			first := TRUE; qualified := TRUE
+		ELSIF ((ch >= 'A') & (ch <= 'Z')) OR ((ch >= 'a') & (ch <= 'z')) OR (ch = '_') OR
+			(~first & (ch >= '0') & (ch <= '9')) THEN first := FALSE
+		ELSE RETURN FALSE END;
 		INC(i)
 	END;
-	RETURN i > 0
+	RETURN ~first
 END Identifier;
 
 PROCEDURE Intern(VAR q: Queue; CONST name: ModuleName): SIGNED32;

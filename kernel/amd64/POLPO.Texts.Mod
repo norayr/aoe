@@ -1,7 +1,7 @@
-MODULE Texts;
+MODULE Texts IN POLPO;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments;
+IMPORT SYSTEM, Args := KernelArguments IN A2;
 
 (* Command-argument subset of polpo's Texts API, as documented in its
    programming.md. The shell has already parsed each word; do not tokenize it
