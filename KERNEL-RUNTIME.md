@@ -104,9 +104,15 @@ ID into the descriptor before `clone` returns to the parent and clears it
 during thread exit. `Join` waits on that word with a futex before unmapping
 the stack. Keep the descriptor at a stable address, under one owner's control,
 from `Start` through `Join`; keep the callback argument alive for that interval
-too. `tests/kernel/ThreadProbe.Mod` checks shared results, thread identity and
-descriptor reuse. These primitives do not yet install thread-local runtime
-state, register stacks with a collector or implement Active Oberon monitors.
+too. Workers use `CLONE_SETTLS` to make that descriptor thread-local via the
+amd64 FS base. `CurrentID` returns the Linux thread ID; `CurrentStack` returns
+the worker's usable stack bounds, or false and zero bounds on the original
+ELF entry thread. `Join` rejects a worker joining itself. As with A2's
+`Unix.Objects.CurrentProcess` and `GetStackBottom`, callers need no global
+search for the current worker. This backend owns FS and must not run inside
+a libc-hosted process. `tests/kernel/ThreadProbe.Mod` checks identity, stack
+bounds, self-join rejection, shared results and descriptor reuse. Thread-local
+descriptors do not yet register stacks with a collector.
 
 `KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
 threads. A zeroed mutex is unlocked. Uncontended acquisition and release use
