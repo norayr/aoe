@@ -1,29 +1,34 @@
 MODULE KernelRuntimeExports;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, KernelIO;
+IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelIO;
 
 (* The linux-amd64-v1 resident interface. Keep the procedure type beside its
    Fox fingerprint so the static build also checks the implementation. *)
 CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP = 06885E0B24F425AD0H;
 	CurrentItemFP = 0CB67E277D7F2701BH;
 	CompareStringFP = 0A248B7688725C962H; CopyStringFP = 0386CAA60EF3980EBH;
+	(* Fingerprints of kernel/amd64/Heaps.Mod, not the hosted SIZE signatures. *)
+	NewSysFP = 0F8716D2BFF62F243H; NewArrayFP = 082C2746F05512FF1H;
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
 	ItemReader = PROCEDURE(CONST args: Args.List; index: SIGNED64): ADDRESS;
 	CurrentReader = PROCEDURE(index: SIGNED64): ADDRESS;
 	StringCompare = PROCEDURE(CONST left,right: ARRAY OF CHAR): SIGNED8;
 	StringCopy = PROCEDURE(VAR dest: ARRAY OF CHAR; CONST src: ARRAY OF CHAR);
+	SystemAlloc = PROCEDURE(VAR p: ANY; bytes: SIGNED64; realtime: BOOLEAN);
+	ArrayAlloc = PROCEDURE(CONST dimensions: ARRAY OF SIGNED64; tag: ADDRESS; staticElements,elementSize: SIGNED64; VAR dest: ANY);
 
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
-	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR H.SegmentIs(h,module,"Builtins")
+	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
+		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps")
 END Resident;
 
 (* Called only for names whose first segment identifies a resident module. *)
 PROCEDURE Lookup*(CONST h: H.Header; CONST name: H.Name; VAR fingerprint: SIGNED64): ADDRESS;
 VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
-	compare: StringCompare; copy: StringCopy;
+	compare: StringCompare; copy: StringCopy; alloc: SystemAlloc; arrayAlloc: ArrayAlloc;
 BEGIN
 	IF (name[1] < 0) OR (name[2] # -1) THEN RETURN 0 END;
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN
@@ -37,6 +42,12 @@ BEGIN
 			compare := Builtins.CompareString; fingerprint := CompareStringFP; RETURN SYSTEM.VAL(ADDRESS,compare)
 		ELSIF H.SegmentIs(h,name[1],"CopyString") THEN
 			copy := Builtins.CopyString; fingerprint := CopyStringFP; RETURN SYSTEM.VAL(ADDRESS,copy)
+		END
+	ELSIF H.SegmentIs(h,name[0],"Heaps") THEN
+		IF H.SegmentIs(h,name[1],"NewSys") THEN
+			alloc := Heaps.NewSys; fingerprint := NewSysFP; RETURN SYSTEM.VAL(ADDRESS,alloc)
+		ELSIF H.SegmentIs(h,name[1],"NewArray") THEN
+			arrayAlloc := Heaps.NewArray; fingerprint := NewArrayFP; RETURN SYSTEM.VAL(ADDRESS,arrayAlloc)
 		END
 	ELSIF H.SegmentIs(h,name[0],"KernelArguments") THEN
 		IF H.SegmentIs(h,name[1],"Item") THEN
