@@ -127,11 +127,21 @@ stack pointer. `SignalProbe.Mod` checks a live worker's stack bounds and
 register value and verifies that the worker resumes with that value intact.
 Signal handling is opt-in; no runtime handler is installed by default.
 
+The entry thread can call `KernelThreads.EnablePause` before creating
+workers, reserving `SIGUSR2` for `PauseWorkers`. `PauseWorkers` parks all
+active workers before invoking the visitor, then resumes them. The thread
+registry lock prevents creation, retirement and unmapping from racing the
+snapshot. A worker body must return normally and must not mask `SIGUSR2`.
+The visitor can inspect saved registers and stacks but must not allocate,
+take locks or wait for paused threads. The handler currently uses the
+worker's normal stack, so it needs room for a signal frame. `PauseProbe.Mod`
+checks repeated snapshots and resumes, plus races with worker start and exit.
+
 A2's `Unix.Objects.FindRoots` and `Modules.Module.FindRoots` are the reference
 for collection: running processes contribute saved register and stack state,
-and published modules contribute globals. For the simple-metadata target, a
-collector still needs to stop workers and save their registers before scanning
-stacks. For the entry thread, `KernelArguments.EntryStackTop` returns the
+and published modules contribute globals. The pause API provides snapshots
+of other threads, not of the entry thread doing the collection. For the
+entry thread, `KernelArguments.EntryStackTop` returns the
 original stack pointer captured ahead of the application's opening procedure.
 `KernelStaticRoots.Writable` reads the Linux auxiliary vector to locate the
 static ELF's writable segment. Neither needs libc or `/proc`. The dynamic

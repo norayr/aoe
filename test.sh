@@ -928,6 +928,10 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/Signal
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=signalprobe --executable SignalProbe
 run timeout 15 ./signalprobe
 echo 'PASS: thread-directed Linux signals, interrupted amd64 registers and rt_sigreturn without libc'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/PauseProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=pauseprobe --executable PauseProbe
+run timeout 15 ./pauseprobe
+echo 'PASS: parking all active kernel workers, visiting stack and register roots, and resuming them'
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/MutexProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=mutexprobe --executable MutexProbe
 run timeout 15 ./mutexprobe
