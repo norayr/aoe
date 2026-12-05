@@ -455,13 +455,14 @@ and `KernelArguments.CurrentItem`. The CLI also builds and links A2's
 `CopyString`. Fox emits references to these procedures for string comparison
 and copying even when the object header does not declare a `Builtins` import.
 The freestanding `Heaps` module supplies `NewSys`, `NewArray`, and `NewRec`
-for raw storage, pointer-free dynamic arrays, and simple-metadata records.
+for raw storage, dynamic arrays, and simple-metadata records.
 Its anonymous Linux mappings are zero-filled. It writes Fox's dimension
 table for arrays and stores a record's dynamic type tag in the word before
-its fields so that `IS` and `WITH` work on extended records. It returns `NIL`
-for unsupported realtime allocations or arrays of traced elements, size
-overflow, and mapping failure. Mappings live until process exit; it is not
-the hosted A2 heap and does not provide garbage collection or finalization.
+its fields so that `IS` and `WITH` work on extended records. Arrays with
+traced elements retain their element tag and start with `NIL` references,
+but are not traced by a collector. The allocator returns `NIL` for realtime
+requests, size overflow, and mapping failure. Mappings live until process
+exit; this heap does not provide garbage collection or finalization.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still

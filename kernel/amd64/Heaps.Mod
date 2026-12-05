@@ -35,23 +35,36 @@ BEGIN
 END NewRec;
 
 (* Match A2's NewArray layout: two words before the dimension table and
-   lengths reversed from the order Fox placed them on the call stack. *)
+   lengths reversed from the order Fox placed them on the call stack.
+   For traced elements preserve A2's element tag, count and data address,
+   but leave the heap block link zero: there is no collector yet. *)
 PROCEDURE NewArray*(CONST dimensions: ARRAY OF SIGNED64; tag: ADDRESS; staticElements,elementSize: SIGNED64; VAR dest: ANY);
-VAR count,header,bytes,i,length: SIGNED64; base: ADDRESS;
+VAR count,header,prefix,elements,i,length: SIGNED64; base: ADDRESS; storage: ANY;
 BEGIN
 	dest := NIL; count := LEN(dimensions);
-	IF (tag # 0) OR (staticElements <= 0) OR (elementSize < 0) OR (count > MAX(SIGNED64) DIV SIZEOF(ADDRESS)-2) THEN RETURN END;
+	IF (staticElements < 0) OR (elementSize < 0) OR (count > MAX(SIGNED64) DIV SIZEOF(ADDRESS)-4) THEN RETURN END;
 	header := (count+2)*SIZEOF(ADDRESS);
-	IF elementSize > (MAX(SIGNED64)-header) DIV staticElements THEN RETURN END;
-	bytes := staticElements*elementSize;
+	IF tag = 0 THEN prefix := 0 ELSE prefix := 2*SIZEOF(ADDRESS) END;
+	elements := staticElements;
 	FOR i := 0 TO count-1 DO
 		length := dimensions[i]; IF length < 0 THEN RETURN END;
-		IF (length > 0) & (bytes > (MAX(SIGNED64)-header) DIV length) THEN RETURN END;
-		bytes := bytes*length
+		IF length = 0 THEN elements := 0 END
 	END;
-	NewSys(dest,header+bytes,FALSE); IF dest = NIL THEN RETURN END;
-	base := SYSTEM.VAL(ADDRESS,dest);
-	FOR i := 0 TO count-1 DO SYSTEM.PUT(base+(i+2)*SIZEOF(ADDRESS),dimensions[count-1-i]) END
+	IF elements # 0 THEN
+		FOR i := 0 TO count-1 DO
+			length := dimensions[i]; IF elements > MAX(SIGNED64) DIV length THEN RETURN END;
+			elements := elements*length
+		END;
+		IF elementSize > (MAX(SIGNED64)-header-prefix) DIV elements THEN RETURN END
+	END;
+	NewSys(storage,prefix+header+elements*elementSize,FALSE); IF storage = NIL THEN RETURN END;
+	base := SYSTEM.VAL(ADDRESS,storage)+prefix;
+	IF tag # 0 THEN
+		SYSTEM.PUT(base-SIZEOF(ADDRESS),tag);
+		SYSTEM.PUT(base,elements); SYSTEM.PUT(base+SIZEOF(ADDRESS),base+header)
+	END;
+	FOR i := 0 TO count-1 DO SYSTEM.PUT(base+(i+2)*SIZEOF(ADDRESS),dimensions[count-1-i]) END;
+	dest := SYSTEM.VAL(ANY,base)
 END NewArray;
 
 END Heaps.

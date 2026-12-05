@@ -394,9 +394,10 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapRe
     run "$plugincli" HeapArrayProbe.Check extra
     run "$plugincli" KernelObjects.Inspect --sections < obj/amd64/HeapRecordProbe.Obj
     contains 'Heaps.NewRec'
+    contains 'Heaps.NewArray'
     run "$plugincli" HeapRecordProbe.Check
 )
-echo 'PASS: loaded commands allocating raw storage, pointer-free arrays and extensible records'
+echo 'PASS: loaded commands allocating raw storage, arrays and extensible records'
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/hello/KernelPlugin.Mod"
 cp obj/amd64/KernelPlugin.Obj run/
 run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj
@@ -889,7 +890,7 @@ run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --file
 run env LC_ALL=C readelf -lW heapprobe
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'heapprobe needs dynamic loading'; fi
 run ./heapprobe extra
-echo 'PASS: raw storage, pointer-free arrays and extensible records in a standalone kernel ELF'
+echo 'PASS: raw storage, arrays and extensible records in a standalone kernel ELF'
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
