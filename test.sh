@@ -901,6 +901,10 @@ run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --file
 run env -i ./staticroots
 run env AOE_TEST=auxv ./staticroots 'two words' ''
 echo 'PASS: locating the entry stack and static ELF globals from the Linux initial stack'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/ImageRootsProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=imageroots --executable ImageRootsProbe
+run ./imageroots
+echo 'PASS: publishing, visiting and withdrawing loaded image root ranges'
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}

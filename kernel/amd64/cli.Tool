@@ -10,6 +10,7 @@ Compiler.Compile -p=KernelAMD64 KernelObjectHeaders.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/AMD64.Builtins.Mod
 Compiler.Compile -p=KernelAMD64 KernelRuntimeExports.Mod
 Compiler.Compile -p=KernelAMD64 KernelImports.Mod
+Compiler.Compile -p=KernelAMD64 KernelImageRoots.Mod
 Compiler.Compile -p=KernelAMD64 KernelRawImages.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectSections.Mod
 Compiler.Compile -p=KernelAMD64 LinuxAMD64Directories.Mod

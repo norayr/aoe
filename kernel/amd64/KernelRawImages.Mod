@@ -1,7 +1,7 @@
 MODULE KernelRawImages;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, Roots := KernelImageRoots, KernelIO, Sys := LinuxAMD64Syscalls;
 
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
@@ -104,7 +104,7 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
 			call: Run; dispatch: Command; address: ADDRESS; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
-			previous: Args.List;
+			previous: Args.List; roots: Roots.Range;
 		BEGIN
 			IF (signature # Names.Typed) & (signature # Names.Plain) & (signature # Names.Status) THEN RETURN FALSE END;
 			entry := location[slot].section;
@@ -142,6 +142,7 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 				END;
 				ok := (constEnd = codeEnd) OR (Sys.Call3(10,base+codeEnd,constEnd-codeEnd,1) = 0);
 				ok := ok & (Sys.Call3(10,base,codeEnd,5) = 0); (* code is RX before invocation *)
+				IF ok & (pos > constEnd) THEN ok := Roots.Add(roots,base+constEnd,base+pos) END;
 				IF ok THEN
 					FOR i := 0 TO modules-1 DO
 						IF plan[i].body >= 0 THEN
@@ -153,7 +154,8 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 					IF signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
 					ELSIF signature = Names.Plain THEN init := SYSTEM.VAL(Init,address); init(); status := 0
 					ELSE call := SYSTEM.VAL(Run,address); status := call() END;
-					IF signature # Names.Status THEN Args.Swap(previous) END
+					IF signature # Names.Status THEN Args.Swap(previous) END;
+					IF (pos > constEnd) & ~Roots.Remove(roots) THEN HALT(106) END
 				END
 			END;
 			RETURN (Sys.Call3(11,base,pos,0) = 0) & ok

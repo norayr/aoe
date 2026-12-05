@@ -125,9 +125,11 @@ collector still needs to stop workers and save their registers before scanning
 stacks. For the entry thread, `KernelArguments.EntryStackTop` returns the
 original stack pointer captured ahead of the application's opening procedure.
 `KernelStaticRoots.Writable` reads the Linux auxiliary vector to locate the
-static ELF's writable segment. Neither needs libc or `/proc`. A loaded image's
-additional root range must be published before its initializer runs and
-withdrawn before unmapping, after its workers have joined.
+static ELF's writable segment. Neither needs libc or `/proc`. The dynamic
+loader publishes an image's writable range in `KernelImageRoots` before the
+first initializer and removes it before unmapping. The command must still
+join its workers before returning. `Visit` keeps the listed ranges mapped
+while visiting, but does not stop writes to them.
 
 `KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
 threads. A zeroed mutex is unlocked. Uncontended acquisition and release use
