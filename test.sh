@@ -159,6 +159,7 @@ mkdir -p "$tmp/static/kernel/amd64" "$tmp/static/source"
 cp "$distribution"/kernel/amd64/*.Mod "$distribution/kernel/amd64/build.Tool" "$tmp/static/kernel/amd64/"
 cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
 cp "$distribution/source/Linker.Mod" "$tmp/static/source/"
+cp "$distribution/source/AMD64.Builtins.Mod" "$tmp/static/source/"
 cd "$tmp/static/kernel/amd64"
 run "$runner" < build.Tool
 run "$runner" < "$distribution/kernel/amd64/copy.Tool"
@@ -367,6 +368,20 @@ mkdir -p "$tmp/resident/obj/amd64" "$tmp/resident/run"
 cd "$tmp/resident"
 kernelobj="$tmp/static/kernel/amd64/obj/amd64"
 cp "$kernelobj/KernelIO.Sym" "$kernelobj/LinuxAMD64Syscalls.Sym" obj/amd64/
+cp "$kernelobj/KernelArguments.Sym" "$kernelobj/Builtins.Sym" obj/amd64/
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/BuiltinStringProbe.Mod"
+mkdir -p builtins-only/obj/amd64
+cp obj/amd64/BuiltinStringProbe.Obj builtins-only/obj/amd64/
+(
+    cd builtins-only
+    run "$plugincli" KernelObjects.Inspect --sections < obj/amd64/BuiltinStringProbe.Obj
+    contains 'Builtins.CompareString'; contains 'Builtins.CopyString'
+    if grep -Fq 'requires Builtins' "$tmp/output"; then fail 'fixture did not exercise implicit Builtins fixups'; fi
+    run "$plugincli" BuiltinStringProbe.Check
+    reject "$plugincli" KernelObjects.Check --kernel-abi obj/amd64/BuiltinStringProbe.Obj
+    contains 'unresolved: Builtins.'
+)
+echo 'PASS: resolving Fox-generated string operations to the resident A2 Builtins'
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/hello/KernelPlugin.Mod"
 cp obj/amd64/KernelPlugin.Obj run/
 run "$plugincli" KernelObjects.Run run/KernelPlugin.Obj

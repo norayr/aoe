@@ -438,7 +438,10 @@ modules. Startup and termination sections are unsupported.
 
 `KernelObjects.Run` treats `KernelIO` and `KernelArguments` as already loaded.
 It exposes `KernelIO.WriteLine`, `KernelIO.WriteAll`, `KernelArguments.Item`
-and `KernelArguments.CurrentItem`.
+and `KernelArguments.CurrentItem`. The CLI also builds and links A2's
+`source/AMD64.Builtins.Mod` for `KernelAMD64`, exposing `CompareString` and
+`CopyString`. Fox emits references to these procedures for string comparison
+and copying even when the object header does not declare a `Builtins` import.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
