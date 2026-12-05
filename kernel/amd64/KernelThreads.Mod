@@ -1,16 +1,26 @@
 MODULE KernelThreads;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, KernelStacks, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, KernelStacks, M := KernelMutexes, Sys := LinuxAMD64Syscalls;
 
 TYPE Body* = PROCEDURE(arg: ADDRESS);
+	StackVisitor* = PROCEDURE(arg,bottom,top: ADDRESS);
 	Thread* = RECORD
 		stack: KernelStacks.Stack;
 		tid: SIGNED32; (* naturally aligned futex word, also written by Linux *)
+		next: ThreadPtr;
 	END;
 	ThreadPtr = POINTER {UNSAFE, UNTRACED} TO Thread;
 
 CONST ArchPrctl = 158; GetFS = 1003H; GetTid = 186;
+
+VAR registry: ThreadPtr; registryLock: M.Mutex;
+
+PROCEDURE LockRegistry;
+BEGIN IF M.Lock(registryLock) # 0 THEN HALT(104) END END LockRegistry;
+
+PROCEDURE UnlockRegistry;
+BEGIN IF M.Unlock(registryLock) # 0 THEN HALT(104) END END UnlockRegistry;
 
 (* Two paths return from clone with different stacks. Only the parent may use
    Fox's normal epilogue. The child takes its procedure and its one Oberon
@@ -63,6 +73,22 @@ BEGIN
 	bottom := worker.stack.bottom; top := worker.stack.top; RETURN TRUE
 END CurrentStack;
 
+(* Visit mapped worker stacks, including exited workers not yet joined.
+   Bounds stay mapped only during the call. This is not a suspension API:
+   the callback must not read live stack contents or reenter the registry. *)
+PROCEDURE VisitStacks*(visit: StackVisitor; arg: ADDRESS);
+VAR worker: ThreadPtr;
+BEGIN
+	IF visit = NIL THEN RETURN END;
+	LockRegistry;
+	worker := registry;
+	WHILE worker # NIL DO
+		visit(arg,worker.stack.bottom,worker.stack.top);
+		worker := worker.next
+	END;
+	UnlockRegistry
+END VisitStacks;
+
 (* Single owner. Start with a zeroed descriptor; its address and arg's storage
    must remain valid until Join succeeds. Use only freestanding thread bodies. *)
 PROCEDURE Start*(VAR thread: Thread; bytes: SIGNED64; body: Body; arg: ADDRESS): SIGNED64;
@@ -71,7 +97,12 @@ BEGIN
 	IF body = NIL THEN RETURN -22 END;
 	result := KernelStacks.Allocate(thread.stack, bytes);
 	IF result # 0 THEN RETURN result END;
+	LockRegistry;
 	result := Clone(thread.stack.top, thread.tid, body, arg, ADDRESS OF thread);
+	IF result >= 0 THEN
+		thread.next := registry; registry := SYSTEM.VAL(ThreadPtr,ADDRESS OF thread)
+	END;
+	UnlockRegistry;
 	IF result < 0 THEN
 		cleanup := KernelStacks.Release(thread.stack);
 		IF cleanup # 0 THEN RETURN cleanup END;
@@ -88,6 +119,21 @@ CODE
 	MOV EAX, [RDX]
 END LoadTid;
 
+(* Caller holds registryLock. The descriptor outlives the stack mapping. *)
+PROCEDURE Unlink(VAR thread: Thread);
+VAR target, worker: ThreadPtr;
+BEGIN
+	target := SYSTEM.VAL(ThreadPtr,ADDRESS OF thread);
+	IF registry = target THEN registry := thread.next
+	ELSE
+		worker := registry;
+		WHILE (worker # NIL) & (worker.next # target) DO worker := worker.next END;
+		IF worker = NIL THEN HALT(104) END;
+		worker.next := thread.next
+	END;
+	thread.next := NIL
+END Unlink;
+
 PROCEDURE Join*(VAR thread: Thread): SIGNED64;
 VAR tid: SIGNED32; result: SIGNED64;
 BEGIN
@@ -100,7 +146,11 @@ BEGIN
 		result := Sys.Call6(202, ADDRESS OF thread.tid, 0, tid, 0, 0, 0);
 		IF (result # 0) & (result # -4) & (result # -11) THEN RETURN result END
 	END;
-	RETURN KernelStacks.Release(thread.stack)
+	LockRegistry;
+	result := KernelStacks.Release(thread.stack);
+	IF result = 0 THEN Unlink(thread) END;
+	UnlockRegistry;
+	RETURN result
 END Join;
 
 END KernelThreads.

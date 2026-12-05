@@ -112,7 +112,19 @@ ELF entry thread. `Join` rejects a worker joining itself. As with A2's
 search for the current worker. This backend owns FS and must not run inside
 a libc-hosted process. `tests/kernel/ThreadProbe.Mod` checks identity, stack
 bounds, self-join rejection, shared results and descriptor reuse. Thread-local
-descriptors do not yet register stacks with a collector.
+descriptors also form a registry of mapped worker stacks. `VisitStacks` pins
+the ranges against concurrent `Join` while visiting them, including exited
+workers not yet joined. The visitor must not reenter the registry or inspect
+live stack contents. This registry does not suspend workers, capture registers,
+or record the Linux entry stack.
+
+A2's `Unix.Objects.FindRoots` and `Modules.Module.FindRoots` are the reference
+for collection: running processes contribute saved register and stack state,
+and published modules contribute globals. For the simple-metadata target, a
+collector still needs to stop workers and save their registers before scanning
+stacks. It must include the entry thread and globals in both the static ELF
+and loaded images. A loaded image's root range must be published before its
+initializer runs and withdrawn before unmapping, after its workers have joined.
 
 `KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
 threads. A zeroed mutex is unlocked. Uncontended acquisition and release use

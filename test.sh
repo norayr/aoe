@@ -908,7 +908,7 @@ echo 'PASS: standalone guarded stack allocation, protection and release'
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/ThreadProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=threadprobe --executable ThreadProbe
 run timeout 15 ./threadprobe
-echo 'PASS: standalone kernel threads, thread-local stack bounds, self-join rejection and descriptor reuse'
+echo 'PASS: standalone kernel threads, thread-local stack bounds, stack registration and descriptor reuse'
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/MutexProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=mutexprobe --executable MutexProbe
 run timeout 15 ./mutexprobe
