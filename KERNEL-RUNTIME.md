@@ -164,7 +164,7 @@ return.
 The same option supports passive `OBJECT` instances. Compile the allocating
 code and the object's methods with the same target options and explicitly
 include `KernelInstances` in the static link. `NEW` uses the simple descriptor's
-size to allocate one zeroed private mapping, with a monitor per receiver and
+size to allocate a zeroed heap block, with a monitor per receiver and
 the type tag in the word preceding its fields. Constructors run normally.
 `InstanceProbe.Mod` holds one instance locked while updating another, then
 waits on a predicate involving the first receiver and a method parameter.
@@ -459,13 +459,15 @@ and `KernelArguments.CurrentItem`. The CLI also builds and links A2's
 and copying even when the object header does not declare a `Builtins` import.
 The freestanding `Heaps` module supplies `NewSys`, `NewArray`, and `NewRec`
 for raw storage, dynamic arrays, and simple-metadata records.
-Its anonymous Linux mappings are zero-filled. It writes Fox's dimension
-table for arrays and stores a record's dynamic type tag in the word before
-its fields so that `IS` and `WITH` work on extended records. Arrays with
-traced elements retain their element tag and start with `NIL` references,
-but are not traced by a collector. The allocator returns `NIL` for realtime
-requests, size overflow, and mapping failure. Mappings live until process
-exit; this heap does not provide garbage collection or finalization.
+Like A2's `Machine.ExpandHeap`, it acquires anonymous memory in larger
+extents: small blocks share zero-filled 1 MiB chunks, and large requests
+get a separate mapping. Object allocation uses the same heap. The allocator
+writes Fox's dimension table for arrays and stores a record's dynamic type
+tag in the word before its fields so `IS` and `WITH` work on extended records.
+Arrays with traced elements retain their element tag and start with `NIL`
+references, but are not traced by a collector. The allocator returns `NIL`
+for realtime requests, size overflow, and mapping failure. Mappings live
+until process exit; this heap does not provide collection or finalization.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still

@@ -1,9 +1,9 @@
 MODULE KernelInstances;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, M := KernelMonitors, T := KernelThreads, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Heaps, M := KernelMonitors, T := KernelThreads;
 
-(* Bootstrap allocation for simple-metadata OBJECTs. Each zeroed mapping
+(* Bootstrap allocation for simple-metadata OBJECTs. Each zeroed block
    contains a private monitor and the descriptor word immediately before
    the aligned receiver. The descriptor starts with the payload size. *)
 TYPE Header = RECORD monitor: M.Monitor; thread: T.Thread END;
@@ -15,14 +15,15 @@ PROCEDURE Of(self: ADDRESS): HeaderPtr;
 BEGIN RETURN SYSTEM.VAL(HeaderPtr,self-Prefix) END Of;
 
 PROCEDURE NewObject*(VAR obj: ADDRESS; tag: ADDRESS);
-VAR bytes, base: SIGNED64;
+VAR bytes: SIGNED64; storage: ANY;
 BEGIN
 	obj := 0; SYSTEM.GET(tag, bytes);
 	IF (bytes < 0) OR (bytes > MAX(SIGNED64)-Prefix-1) THEN RETURN END;
 	IF bytes = 0 THEN bytes := 1 END;
-	base := Sys.Call6(9, 0, Prefix + bytes, 3, 22H, -1, 0);
-	IF base < 0 THEN RETURN END;
-	obj := base + Prefix; SYSTEM.PUT(obj - SIZEOF(ADDRESS), tag)
+	Heaps.NewSys(storage,Prefix + bytes,FALSE);
+	IF storage = NIL THEN RETURN END;
+	obj := SYSTEM.VAL(ADDRESS,storage) + Prefix;
+	SYSTEM.PUT(obj - SIZEOF(ADDRESS), tag)
 END NewObject;
 
 PROCEDURE Enter*(self: ADDRESS);

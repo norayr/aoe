@@ -382,7 +382,7 @@ cp obj/amd64/BuiltinStringProbe.Obj builtins-only/obj/amd64/
     contains 'unresolved: Builtins.'
 )
 echo 'PASS: resolving Fox-generated string operations to the resident A2 Builtins'
-cp "$kernelobj/Heaps.Sym" obj/amd64/
+cp "$kernelobj/Heaps.Sym" "$kernelobj/KernelMutexes.Sym" "$kernelobj/KernelFutexes.Sym" obj/amd64/
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapArrayProbe.Mod"
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapRecordProbe.Mod"
 (
@@ -891,6 +891,10 @@ run env LC_ALL=C readelf -lW heapprobe
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'heapprobe needs dynamic loading'; fi
 run ./heapprobe extra
 echo 'PASS: raw storage, arrays and extensible records in a standalone kernel ELF'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapThreadsProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=heapthreads --executable HeapThreadsProbe
+run ./heapthreads
+echo 'PASS: concurrent small heap allocations across chunks and separate large mappings'
 run "$runner" Compiler.Compile -p=KernelAMD64 KernelStaticRoots.Mod
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/StaticRootsProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=staticroots --executable KernelArguments StaticRootsProbe

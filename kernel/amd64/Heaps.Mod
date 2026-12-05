@@ -1,19 +1,49 @@
 MODULE Heaps;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, M := KernelMutexes, Sys := LinuxAMD64Syscalls;
+
+CONST Alignment = 16;
+	ChunkBytes = 1024*1024; SmallLimit = 64*1024;
+
+VAR heapLock: M.Mutex; cursor,limit: ADDRESS;
+
+PROCEDURE Map(bytes: SIGNED64): ADDRESS;
+VAR base: SIGNED64;
+BEGIN
+	base := Sys.Call6(9,0,bytes,3,22H,-1,0); (* mmap RW, private anonymous *)
+	IF base < 0 THEN RETURN 0 END;
+	RETURN base
+END Map;
+
+(* Like A2's Machine.ExpandHeap, acquire storage in larger extents. Small
+   blocks take aligned slices from fresh pages; never reuse old bytes. *)
+PROCEDURE Small(bytes: SIGNED64): ADDRESS;
+VAR base: ADDRESS; rounded: SIGNED64;
+BEGIN
+	rounded := (bytes+Alignment-1) DIV Alignment * Alignment;
+	IF M.Lock(heapLock) # 0 THEN HALT(105) END;
+	IF rounded > limit-cursor THEN
+		base := Map(ChunkBytes);
+		IF base # 0 THEN cursor := base; limit := base+ChunkBytes END
+	END;
+	base := 0;
+	IF rounded <= limit-cursor THEN base := cursor; INC(cursor,rounded) END;
+	IF M.Unlock(heapLock) # 0 THEN HALT(105) END;
+	RETURN base
+END Small;
 
 (* Freestanding subset of the A2 Heaps ABI. Unlike source/Heaps.Mod this
    allocator installs no GC headers. Anonymous mappings are zero-filled,
    aligned, and live until process exit. *)
 PROCEDURE NewSys*(VAR p: ANY; bytes: SIGNED64; realtime: BOOLEAN);
-VAR base: SIGNED64;
+VAR base: ADDRESS;
 BEGIN
 	p := NIL;
 	IF realtime OR (bytes < 0) THEN RETURN END;
 	IF bytes = 0 THEN bytes := 1 END;
-	base := Sys.Call6(9,0,bytes,3,22H,-1,0); (* mmap RW, private anonymous *)
-	IF base >= 0 THEN p := SYSTEM.VAL(ANY,base) END
+	IF bytes <= SmallLimit THEN base := Small(bytes) ELSE base := Map(bytes) END;
+	IF base # 0 THEN p := SYSTEM.VAL(ANY,base) END
 END NewSys;
 
 (* Fox's simple descriptor starts with the payload size. A traced record
