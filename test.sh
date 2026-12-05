@@ -924,6 +924,10 @@ run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=threadprobe --executable ThreadProbe
 run timeout 15 ./threadprobe
 echo 'PASS: standalone kernel threads, thread-local stack bounds, stack registration and descriptor reuse'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/SignalProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=signalprobe --executable SignalProbe
+run timeout 15 ./signalprobe
+echo 'PASS: thread-directed Linux signals, interrupted amd64 registers and rt_sigreturn without libc'
 run "$runner" Compiler.Compile -p=Unix64 --metaData=simple "$distribution/tests/kernel/MutexProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=mutexprobe --executable MutexProbe
 run timeout 15 ./mutexprobe

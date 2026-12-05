@@ -118,6 +118,15 @@ workers not yet joined. The visitor must not reenter the registry or inspect
 live stack contents. This registry does not suspend workers or capture
 registers.
 
+`KernelSignals` installs Linux amd64 `SA_SIGINFO` handlers and directs a
+signal to one thread with `tgkill`. The handler can copy the interrupted
+general-purpose registers from Linux's context, then return through a
+frameless `rt_sigreturn` trampoline. Like the hosted A2 `Linux.Unix`
+suspension path, this uses the pre-handler state, not the handler's own
+stack pointer. `SignalProbe.Mod` checks a live worker's stack bounds and
+register value and verifies that the worker resumes with that value intact.
+Signal handling is opt-in; no runtime handler is installed by default.
+
 A2's `Unix.Objects.FindRoots` and `Modules.Module.FindRoots` are the reference
 for collection: running processes contribute saved register and stack state,
 and published modules contribute globals. For the simple-metadata target, a

@@ -3,6 +3,7 @@
 # Bootstrap the hosted ELF64 linker from source with the installed compiler.
 Compiler.Compile -p=Unix64 ../../source/Linker.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/LinuxAMD64Syscalls.Mod
+Compiler.Compile -p=KernelAMD64 KernelSignals.Mod
 Compiler.Compile -p=KernelAMD64 KernelStacks.Mod
 Compiler.Compile -p=KernelAMD64 KernelFutexes.Mod
 Compiler.Compile -p=KernelAMD64 KernelMutexes.Mod
