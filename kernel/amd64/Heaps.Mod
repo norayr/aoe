@@ -16,6 +16,24 @@ BEGIN
 	IF base >= 0 THEN p := SYSTEM.VAL(ANY,base) END
 END NewSys;
 
+(* Fox's simple descriptor starts with the payload size. A traced record
+   pointer has its dynamic tag in the word immediately before the payload. *)
+PROCEDURE NewRec*(VAR p: ANY; tag: ADDRESS; realtime: BOOLEAN);
+CONST Prefix = 16; (* preserve 16-byte alignment of the mmap base *)
+VAR size: SIGNED64; storage: ANY; data: ADDRESS;
+BEGIN
+	p := NIL;
+	IF realtime OR (tag = 0) THEN RETURN END;
+	SYSTEM.GET(tag,size);
+	IF (size < 0) OR (size > MAX(SIGNED64)-Prefix) THEN RETURN END;
+	IF size = 0 THEN size := 1 END;
+	NewSys(storage,Prefix+size,FALSE);
+	IF storage = NIL THEN RETURN END;
+	data := SYSTEM.VAL(ADDRESS,storage)+Prefix;
+	SYSTEM.PUT(data-SIZEOF(ADDRESS),tag);
+	p := SYSTEM.VAL(ANY,data)
+END NewRec;
+
 (* Match A2's NewArray layout: two words before the dimension table and
    lengths reversed from the order Fox placed them on the call stack. *)
 PROCEDURE NewArray*(CONST dimensions: ARRAY OF SIGNED64; tag: ADDRESS; staticElements,elementSize: SIGNED64; VAR dest: ANY);

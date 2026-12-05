@@ -442,10 +442,12 @@ and `KernelArguments.CurrentItem`. The CLI also builds and links A2's
 `source/AMD64.Builtins.Mod` for `KernelAMD64`, exposing `CompareString` and
 `CopyString`. Fox emits references to these procedures for string comparison
 and copying even when the object header does not declare a `Builtins` import.
-The freestanding `Heaps` module supplies `NewSys` and `NewArray` for raw
-storage and pointer-free dynamic arrays. It uses zero-filled anonymous Linux
-mappings and writes Fox's dimension table for non-cooperative `NEW`. It
-returns `NIL` for unsupported realtime or pointer-bearing allocations, size
+The freestanding `Heaps` module supplies `NewSys`, `NewArray`, and `NewRec`
+for raw storage, pointer-free dynamic arrays, and simple-metadata records.
+Its anonymous Linux mappings are zero-filled. It writes Fox's dimension
+table for arrays and stores a record's dynamic type tag in the word before
+its fields so that `IS` and `WITH` work on extended records. It returns `NIL`
+for unsupported realtime allocations or arrays of traced elements, size
 overflow, and mapping failure. Mappings live until process exit; it is not
 the hosted A2 heap and does not provide garbage collection or finalization.
 The loader checks the exact Fox fingerprint on **each** reference before any
