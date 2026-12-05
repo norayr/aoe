@@ -10,10 +10,16 @@ VAR threads: ARRAY 3 OF T.Thread; work: ARRAY 2 OF Work;
 	retired: SIGNED32; retiredID: SIGNED64;
 	saved: ARRAY 2 OF SIGNED32; seen: SIGNED32; valid: BOOLEAN;
 
-PROCEDURE Spin(VAR ready,ticks,stop: SIGNED32; marker: ADDRESS);
+PROCEDURE Spin(VAR ready,ticks,stop: SIGNED32; marker,lowStack: ADDRESS);
 CODE
 	PUSH R12
 	MOV R12, [RBP + marker]
+	MOV R11, RSP
+	MOV RAX, [RBP + lowStack]
+	TEST RAX, RAX
+	JZ keepstack
+	LEA RSP, [RAX + 256]
+keepstack:
 	PUSH R12
 	MOV RAX, [RBP + ready]
 	MOV RCX, [RBP + ticks]
@@ -24,7 +30,7 @@ again:
 	PAUSE
 	CMP DWORD [RDX], 0
 	JE again
-	POP R12
+	MOV RSP, R11
 	POP R12
 END Spin;
 
@@ -36,6 +42,7 @@ BEGIN
 	ELSE valid := FALSE; RETURN
 	END;
 	IF (regs.sp < bottom) OR (regs.sp > top-SIZEOF(ADDRESS)) OR (regs.pc = 0) THEN valid := FALSE; RETURN END;
+	IF (i = 0) & (regs.sp # bottom+248) THEN valid := FALSE; RETURN END;
 	SYSTEM.GET(regs.sp,stacked);
 	IF (stacked # regs.r12) OR ((seen DIV LSH(1,i)) MOD 2 # 0) THEN valid := FALSE; RETURN END;
 	IF seen = 0 THEN saved[0] := work[0].ticks; saved[1] := work[1].ticks
@@ -45,11 +52,14 @@ BEGIN
 END Snapshot;
 
 PROCEDURE Worker(arg: ADDRESS);
-VAR w: WorkPtr;
+VAR w: WorkPtr; bottom,top: ADDRESS;
 BEGIN
 	w := SYSTEM.VAL(WorkPtr,arg);
 	IF T.PauseWorkers(Snapshot,0) # -35 THEN HALT(109) END;
-	Spin(w.ready,w.ticks,w.stop,arg)
+	IF ~T.CurrentStack(bottom,top) THEN HALT(109) END;
+	(* Less than one signal frame above the normal stack guard. *)
+	IF arg # ADDRESS OF work[0] THEN bottom := 0 END;
+	Spin(w.ready,w.ticks,w.stop,arg,bottom)
 END Worker;
 
 PROCEDURE ExitSoon(arg: ADDRESS);

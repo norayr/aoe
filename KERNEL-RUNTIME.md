@@ -133,9 +133,10 @@ active workers before invoking the visitor, then resumes them. The thread
 registry lock prevents creation, retirement and unmapping from racing the
 snapshot. A worker body must return normally and must not mask `SIGUSR2`.
 The visitor can inspect saved registers and stacks but must not allocate,
-take locks or wait for paused threads. The handler currently uses the
-worker's normal stack, so it needs room for a signal frame. `PauseProbe.Mod`
-checks repeated snapshots and resumes, plus races with worker start and exit.
+take locks or wait for paused threads. Pause-enabled workers install a
+separate guarded 64 KiB signal stack before `Start` publishes them. `Join`
+releases it after Linux confirms exit. `PauseProbe.Mod` checks repeated
+snapshots near a normal stack guard and races with worker start and exit.
 
 A2's `Unix.Objects.FindRoots` and `Modules.Module.FindRoots` are the reference
 for collection: running processes contribute saved register and stack state,
