@@ -891,6 +891,12 @@ run env LC_ALL=C readelf -lW heapprobe
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'heapprobe needs dynamic loading'; fi
 run ./heapprobe extra
 echo 'PASS: raw storage, arrays and extensible records in a standalone kernel ELF'
+run "$runner" Compiler.Compile -p=KernelAMD64 KernelStaticRoots.Mod
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/StaticRootsProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=staticroots --executable KernelArguments StaticRootsProbe
+run env -i ./staticroots
+run env AOE_TEST=auxv ./staticroots 'two words' ''
+echo 'PASS: locating the entry stack and static ELF globals from the Linux initial stack'
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}

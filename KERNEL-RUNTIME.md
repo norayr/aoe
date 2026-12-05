@@ -115,16 +115,19 @@ bounds, self-join rejection, shared results and descriptor reuse. Thread-local
 descriptors also form a registry of mapped worker stacks. `VisitStacks` pins
 the ranges against concurrent `Join` while visiting them, including exited
 workers not yet joined. The visitor must not reenter the registry or inspect
-live stack contents. This registry does not suspend workers, capture registers,
-or record the Linux entry stack.
+live stack contents. This registry does not suspend workers or capture
+registers.
 
 A2's `Unix.Objects.FindRoots` and `Modules.Module.FindRoots` are the reference
 for collection: running processes contribute saved register and stack state,
 and published modules contribute globals. For the simple-metadata target, a
 collector still needs to stop workers and save their registers before scanning
-stacks. It must include the entry thread and globals in both the static ELF
-and loaded images. A loaded image's root range must be published before its
-initializer runs and withdrawn before unmapping, after its workers have joined.
+stacks. For the entry thread, `KernelArguments.EntryStackTop` returns the
+original stack pointer captured ahead of the application's opening procedure.
+`KernelStaticRoots.Writable` reads the Linux auxiliary vector to locate the
+static ELF's writable segment. Neither needs libc or `/proc`. A loaded image's
+additional root range must be published before its initializer runs and
+withdrawn before unmapping, after its workers have joined.
 
 `KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
 threads. A zeroed mutex is unlocked. Uncontended acquisition and release use

@@ -19,6 +19,29 @@ CODE
 	MOV [argv], RAX
 END Capture;
 
+(* Upper bound for runtime frames on the entry stack, not for argv/envp. *)
+PROCEDURE EntryStackTop*(): ADDRESS;
+BEGIN
+	IF argv = 0 THEN RETURN 0 END;
+	RETURN argv-SIZEOF(ADDRESS)
+END EntryStackTop;
+
+(* Linux supplies the auxiliary vector just after the terminating envp word.
+   This reads the initial stack only, never the active command's arguments. *)
+PROCEDURE AuxValue*(key: SIGNED64): SIGNED64;
+VAR at: ADDRESS; kind: SIGNED64; value: SIGNED64;
+BEGIN
+	IF argv = 0 THEN RETURN 0 END;
+	at := argv+(count+1)*SIZEOF(ADDRESS);
+	REPEAT SYSTEM.GET(at,value); INC(at,SIZEOF(ADDRESS)) UNTIL value = 0;
+	LOOP
+		SYSTEM.GET(at,kind);
+		IF kind = 0 THEN RETURN 0 END;
+		IF kind = key THEN SYSTEM.GET(at+SIZEOF(ADDRESS),value); RETURN value END;
+		INC(at,2*SIZEOF(ADDRESS))
+	END
+END AuxValue;
+
 (* Borrowed address of the original NUL-terminated byte string. Treat it as
    read-only. No concatenation, quote processing or fixed-size copy. *)
 PROCEDURE At*(index: SIGNED64): ADDRESS;
