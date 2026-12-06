@@ -1016,6 +1016,25 @@ cp filesoutputprobe2 "$tmp/files-output/"
     done
 )
 echo 'PASS: A2 file writers publish compiler outputs without retained descriptors'
+(
+    # Keep kernel Fox objects out of the hosted compiler's working directory.
+    tree="$tmp/fox/kernel/amd64"
+    mkdir -p "$tree" "$tmp/fox/source" "$tmp/fox/symbols/obj/amd64"
+    cp -R obj "$tree/"
+    for mod in KernelLog Commands Debugging; do cp "$distribution/kernel/amd64/$mod.Mod" "$tree/"; done
+    for mod in Options FoxBasic FoxScanner; do cp "$distribution/source/$mod.Mod" "$tmp/fox/source/"; done
+    cp kernelld "$tree/"
+    cd "$tree"
+    run "$runner" < "$distribution/kernel/amd64/fox.Tool"
+    cp obj/amd64/*.Sym "$tmp/fox/symbols/obj/amd64/"
+    (cd "$tmp/fox/symbols" && run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FoxScannerProbe.Mod")
+    cp "$tmp/fox/symbols/obj/amd64/FoxScannerProbe.Obj" obj/amd64/
+    run ./kernelld foxscannerprobe KernelArguments KernelInstances Builtins FoxScannerProbe
+    printf '\360\001\004\000MODULE Example; (* nested (* comment *) end *)\nCONST Count = 2AH; Text = "hello";\nEND Example.\n' > 'source input.Mod'
+    run ./foxscannerprobe
+    contains 'Fox scanner OK'
+)
+echo 'PASS: native Fox scanner reads source snapshots and reports lexer errors without libc'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'

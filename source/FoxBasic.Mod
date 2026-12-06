@@ -1,7 +1,11 @@
 MODULE FoxBasic;   (**  AUTHOR "fof"; PURPOSE "Oberon Compiler: basic helpers: strings, lists, hash tables, graphs, indented writer";  **)
 (* (c) fof ETH Zürich, 2009 *)
 
-IMPORT KernelLog, StringPool, Strings, Streams, Diagnostics, Files, SYSTEM, ObjectFile, Modules, D:= Debugging;
+IMPORT KernelLog, StringPool, Strings, Streams, Diagnostics, Files, SYSTEM, ObjectFile,
+#IF ~KERNEL_FOX THEN
+	Modules,
+#END
+	D:= Debugging;
 
 CONST
 	(* error numbers *)
@@ -1336,6 +1340,7 @@ VAR
 		RETURN GetDiagnostics(w);
 	END GetDefaultDiagnostics;
 
+	#IF ~KERNEL_FOX THEN
 	PROCEDURE InitWindowWriter;
 	VAR install: PROCEDURE;
 	BEGIN
@@ -1345,6 +1350,7 @@ VAR
 		END;
 		IF install # NIL THEN install END;
 	END InitWindowWriter;
+	#END
 
 	PROCEDURE InstallWriterFactory*(writer: WriterFactory; debug: DebugWriterFactory; diagnostics: DiagnosticsFactory);
 	BEGIN
@@ -1481,7 +1487,9 @@ VAR
 
 BEGIN
 	InitErrorMessages;
+	#IF ~KERNEL_FOX THEN
 	InitWindowWriter;
+	#END
 	lists := 0;  enlarged := 0;  strings := 0;
 	emptyString := MakeString("");
 	debug := FALSE;

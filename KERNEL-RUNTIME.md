@@ -283,6 +283,17 @@ signature reports failures as a trap. Abandoned exports hold no open file.
 The subset also includes Fox's path and directory helpers. It does not
 implement mounted file systems or the hosted search path.
 
+`fox.Tool` builds the existing Fox scanner, its basic support module, and
+A2 `Options` after `files.Tool` and `linker.Tool`. The kernel variants of
+`Commands` and `Debugging` provide stream contexts and raw stack diagnostics,
+not the hosted activation or reflection interfaces. The kernel build of
+`FoxBasic` uses stream diagnostics without looking for the window manager.
+Run the bootstrap recipe in a clean kernel object tree. For later hosted
+compiler invocations, expose the kernel `.Sym` files in a separate working
+directory without the kernel `.Obj` files, so they cannot shadow the hosted
+compiler's own modules. `FoxScannerProbe.Mod` exercises file input, token
+values and lexer diagnostics in an ELF built by `kernelld`.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

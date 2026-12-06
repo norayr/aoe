@@ -7,6 +7,15 @@ IMPORT KernelIO, M := KernelMutexes, Sys := LinuxAMD64Syscalls;
 
 VAR mutex: M.Mutex;
 
+(* Native A2 Streams.Sender signature for compiler diagnostics. *)
+PROCEDURE Send*(CONST buf: ARRAY OF CHAR; ofs,len: SIZE; propagate: BOOLEAN; VAR res: INTEGER);
+VAR n: SIGNED64;
+BEGIN
+	IF (ofs < 0) OR (ofs > LEN(buf)) OR (len < 0) OR (len > LEN(buf)-ofs) THEN res := -22; RETURN END;
+	n := 0; WHILE (n < len) & (buf[ofs+n] # 0X) DO INC(n) END;
+	res := INTEGER(KernelIO.WriteRange(2,buf,ofs,n))
+END Send;
+
 PROCEDURE String*(CONST text: ARRAY OF CHAR);
 VAR n,result: SIGNED64;
 BEGIN
