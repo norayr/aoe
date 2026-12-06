@@ -227,6 +227,15 @@ and start the program in its module body. `StreamsProbe.Mod` does this with
 `KernelArguments` as the first opening. It checks date and real formatting,
 binary integer I/O and buffered reads without libc.
 
+`KernelFileStreams.Reader` and `Writer` adapt the seekable reader and writer
+contract in A2's `Files.Mod` to `pread64` and `pwrite64`. They borrow a regular
+file descriptor, keep independent 64-bit cursors, and leave the shared file
+offset alone. Do not use an `O_APPEND` descriptor. `Writer.Update` flushes
+the stream buffer to the kernel; it neither closes the file nor guarantees
+durability. `LinuxAMD64Files` supplies descriptor open/close and metadata.
+`FileStreamsProbe.Mod` exercises a sparse offset above 4 GiB, along with
+buffer boundaries, EOF, seek recovery, and write errors.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

@@ -927,6 +927,10 @@ run env LC_ALL=C readelf -lW streamsprobe
 if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'streamsprobe needs dynamic loading'; fi
 run ./streamsprobe
 echo 'PASS: unchanged A2 Streams and RealConversions, static initialization and buffered round trips'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FileStreamsProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=filestreamsprobe --executable KernelArguments KernelInstances Builtins FileStreamsProbe
+run ./filestreamsprobe
+echo 'PASS: positioned A2 file streams, independent cursors, 64-bit sparse offsets, EOF and I/O errors'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'
