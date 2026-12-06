@@ -895,6 +895,10 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapTh
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=heapthreads --executable HeapThreadsProbe
 run ./heapthreads
 echo 'PASS: concurrent small heap allocations across chunks and separate large mappings'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapSweepProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=heapsweep --executable HeapSweepProbe
+run ./heapsweep
+echo 'PASS: explicit heap roots, transitive marking, small block reuse and large unmapping'
 run "$runner" Compiler.Compile -p=KernelAMD64 KernelStaticRoots.Mod
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/StaticRootsProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=staticroots --executable KernelArguments StaticRootsProbe

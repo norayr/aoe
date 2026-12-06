@@ -482,14 +482,21 @@ and copying even when the object header does not declare a `Builtins` import.
 The freestanding `Heaps` module supplies `NewSys`, `NewArray`, and `NewRec`
 for raw storage, dynamic arrays, and simple-metadata records.
 Like A2's `Machine.ExpandHeap`, it acquires anonymous memory in larger
-extents: small blocks share zero-filled 1 MiB chunks, and large requests
-get a separate mapping. Object allocation uses the same heap. The allocator
-writes Fox's dimension table for arrays and stores a record's dynamic type
+extents: small blocks share 1 MiB chunks grouped by allocation size, and
+large requests get a separate mapping. Object allocation uses the same heap.
+The allocator writes Fox's dimension table for arrays and stores a record's dynamic type
 tag in the word before its fields so `IS` and `WITH` work on extended records.
 Arrays with traced elements retain their element tag and start with `NIL`
-references, but are not traced by a collector. The allocator returns `NIL`
-for realtime requests, size overflow, and mapping failure. Mappings live
-until process exit; this heap does not provide collection or finalization.
+references. The allocator returns `NIL` for realtime requests, size overflow,
+and mapping failure.
+
+With an explicit root set, the heap can now mark through aligned words in
+live blocks, accept interior pointers, and sweep. Like A2's hosted candidate
+scan it checks a candidate against known extents before following it. Unlike
+the hosted heap it has no precise pointer maps; non-pointer values can retain
+blocks. Dead small blocks are cleared on reuse; dead large mappings are
+unmapped. Small chunks stay mapped. `HeapSweepProbe.Mod` exercises this
+protocol; normal allocations do not trigger collection or finalization.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
