@@ -216,6 +216,17 @@ multiple active bodies in one inheritance chain are unsupported. The static
 module, constructs two `{ACTIVE, EXCLUSIVE}` instances, verifies distinct
 thread IDs, exchanges state through `AWAIT`, and joins both.
 
+## Using native A2 streams
+
+After `build.Tool`, run `../../aoe < streams.Tool` from `kernel/amd64` to
+compile A2's unchanged `source/Streams.Mod` and `source/RealConversions.Mod`
+for `KernelAMD64`. Link `KernelInstances` and `Builtins` for the object and
+string operations Fox emits. To run library initializers in a standalone
+ELF, let the opening code fall through to the static initializer sequence
+and start the program in its module body. `StreamsProbe.Mod` does this with
+`KernelArguments` as the first opening. It checks date and real formatting,
+binary integer I/O and buffered reads without libc.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

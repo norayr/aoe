@@ -160,6 +160,7 @@ cp "$distribution"/kernel/amd64/*.Mod "$distribution/kernel/amd64/build.Tool" "$
 cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
 cp "$distribution/source/Linker.Mod" "$tmp/static/source/"
 cp "$distribution/source/AMD64.Builtins.Mod" "$tmp/static/source/"
+cp "$distribution/source/Streams.Mod" "$distribution/source/RealConversions.Mod" "$tmp/static/source/"
 cd "$tmp/static/kernel/amd64"
 run "$runner" < build.Tool
 run "$runner" < "$distribution/kernel/amd64/copy.Tool"
@@ -919,6 +920,13 @@ printf 'LoadedCollectorProbe.Check\nLoadedCollectorProbe.Check\nLoadedCollectorP
 (cd "$tmp/collect-only" && run "$plugincli" < "$tmp/collect-script")
 echo 'PASS: loaded commands preserve live image globals during collection and collect again after unload'
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
+run "$runner" < "$distribution/kernel/amd64/streams.Tool"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/StreamsProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=streamsprobe --executable KernelArguments KernelInstances Builtins StreamsProbe
+run env LC_ALL=C readelf -lW streamsprobe
+if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'streamsprobe needs dynamic loading'; fi
+run ./streamsprobe
+echo 'PASS: unchanged A2 Streams and RealConversions, static initialization and buffered round trips'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'
