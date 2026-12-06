@@ -1,7 +1,7 @@
 MODULE KernelRuntimeExports;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelIO;
+IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelCollector, KernelIO;
 
 (* The linux-amd64-v1 resident interface. Keep the procedure type beside its
    Fox fingerprint so the static build also checks the implementation. *)
@@ -11,6 +11,7 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	(* Fingerprints of kernel/amd64/Heaps.Mod, not the hosted SIZE signatures. *)
 	NewSysFP = 0F8716D2BFF62F243H; NewArrayFP = 082C2746F05512FF1H;
 	NewRecFP = 0F8716D2BFF61D54BH;
+	EnableCollectorFP = 0B232954A189BA197H; CollectFP = 018509D442350834AH;
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
 	ItemReader = PROCEDURE(CONST args: Args.List; index: SIGNED64): ADDRESS;
@@ -20,17 +21,19 @@ TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED6
 	SystemAlloc = PROCEDURE(VAR p: ANY; bytes: SIGNED64; realtime: BOOLEAN);
 	RecordAlloc = PROCEDURE(VAR p: ANY; tag: ADDRESS; realtime: BOOLEAN);
 	ArrayAlloc = PROCEDURE(CONST dimensions: ARRAY OF SIGNED64; tag: ADDRESS; staticElements,elementSize: SIGNED64; VAR dest: ANY);
+	CollectorOp = PROCEDURE(): SIGNED64;
 
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
 	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
-		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps")
+		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps") OR H.SegmentIs(h,module,"KernelCollector")
 END Resident;
 
 (* Called only for names whose first segment identifies a resident module. *)
 PROCEDURE Lookup*(CONST h: H.Header; CONST name: H.Name; VAR fingerprint: SIGNED64): ADDRESS;
 VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	compare: StringCompare; copy: StringCopy; alloc: SystemAlloc; arrayAlloc: ArrayAlloc; recordAlloc: RecordAlloc;
+	gc: CollectorOp;
 BEGIN
 	IF (name[1] < 0) OR (name[2] # -1) THEN RETURN 0 END;
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN
@@ -52,6 +55,12 @@ BEGIN
 			arrayAlloc := Heaps.NewArray; fingerprint := NewArrayFP; RETURN SYSTEM.VAL(ADDRESS,arrayAlloc)
 		ELSIF H.SegmentIs(h,name[1],"NewRec") THEN
 			recordAlloc := Heaps.NewRec; fingerprint := NewRecFP; RETURN SYSTEM.VAL(ADDRESS,recordAlloc)
+		END
+	ELSIF H.SegmentIs(h,name[0],"KernelCollector") THEN
+		IF H.SegmentIs(h,name[1],"Enable") THEN
+			gc := KernelCollector.Enable; fingerprint := EnableCollectorFP; RETURN SYSTEM.VAL(ADDRESS,gc)
+		ELSIF H.SegmentIs(h,name[1],"Collect") THEN
+			gc := KernelCollector.Collect; fingerprint := CollectFP; RETURN SYSTEM.VAL(ADDRESS,gc)
 		END
 	ELSIF H.SegmentIs(h,name[0],"KernelArguments") THEN
 		IF H.SegmentIs(h,name[1],"Item") THEN

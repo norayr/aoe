@@ -899,7 +899,6 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapSw
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=heapsweep --executable HeapSweepProbe
 run ./heapsweep
 echo 'PASS: explicit heap roots, transitive marking, small block reuse and large unmapping'
-run "$runner" Compiler.Compile -p=KernelAMD64 KernelStaticRoots.Mod
 run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/StaticRootsProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=staticroots --executable KernelArguments StaticRootsProbe
 run env -i ./staticroots
@@ -909,10 +908,16 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/ImageR
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=imageroots --executable ImageRootsProbe
 run ./imageroots
 echo 'PASS: publishing, visiting and withdrawing loaded image root ranges'
-run "$runner" Compiler.Compile -p=KernelAMD64 KernelCollector.Mod "$distribution/tests/kernel/CollectorProbe.Mod"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/CollectorProbe.Mod"
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=collectorprobe --executable KernelArguments CollectorProbe
 run timeout 15 ./collectorprobe
 echo 'PASS: freestanding collection preserves worker, entry and global roots and reclaims dead heap'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/LoadedCollectorProbe.Mod"
+mkdir -p "$tmp/collect-only/obj/amd64"
+cp obj/amd64/LoadedCollectorProbe.Obj "$tmp/collect-only/obj/amd64/"
+printf 'LoadedCollectorProbe.Check\nLoadedCollectorProbe.Check\nLoadedCollectorProbe.Check\n' > "$tmp/collect-script"
+(cd "$tmp/collect-only" && run "$plugincli" < "$tmp/collect-script")
+echo 'PASS: loaded commands preserve live image globals during collection and collect again after unload'
 echo 'PASS: standalone command dispatch, argument boundaries and status propagation'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}

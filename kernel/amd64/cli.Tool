@@ -8,9 +8,11 @@ Compiler.Compile -p=KernelAMD64 KernelIO.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectHeaders.Mod
 # Compile the A2 implementation for the freestanding ABI, not the hosted object.
 Compiler.Compile -p=KernelAMD64 ../../source/AMD64.Builtins.Mod
+Compiler.Compile -p=KernelAMD64 KernelImageRoots.Mod
+Compiler.Compile -p=KernelAMD64 KernelStaticRoots.Mod
+Compiler.Compile -p=KernelAMD64 KernelCollector.Mod
 Compiler.Compile -p=KernelAMD64 KernelRuntimeExports.Mod
 Compiler.Compile -p=KernelAMD64 KernelImports.Mod
-Compiler.Compile -p=KernelAMD64 KernelImageRoots.Mod
 Compiler.Compile -p=KernelAMD64 KernelRawImages.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectSections.Mod
 Compiler.Compile -p=KernelAMD64 LinuxAMD64Directories.Mod

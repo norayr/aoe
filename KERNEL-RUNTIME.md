@@ -151,11 +151,12 @@ first initializer and removes it before unmapping. The command must still
 join its workers before returning. `Visit` keeps the listed ranges mapped
 while visiting, but does not stop writes to them.
 
-Standalone programs linked with `KernelArguments` as their first opening
-can opt in with `KernelCollector.Enable()` before starting workers, then
-call `Collect()` on the entry thread. It returns the number of blocks
-reclaimed, or a negative error. The collector pins loaded ranges and locks
-the heap **before** parking workers, then scans the entry stack, static and
+Standalone programs linked with `KernelArguments` as their first opening,
+and commands loaded by `kernelcli`, can opt in with `KernelCollector.Enable()`
+before starting workers, then call `Collect()` on the entry thread. It
+returns the number of blocks reclaimed, or a negative error. The collector
+pins loaded ranges and locks the heap **before** parking workers, then scans
+the entry stack, static and
 loaded globals, registered thread descriptors and arguments, and snapshots
 of active workers. It sweeps before resuming them. This is conservative:
 roots must appear in ordinary Fox stack slots, registers, or aligned words
@@ -495,8 +496,9 @@ for raw storage, dynamic arrays, and simple-metadata records.
 Like A2's `Machine.ExpandHeap`, it acquires anonymous memory in larger
 extents: small blocks share 1 MiB chunks grouped by allocation size, and
 large requests get a separate mapping. Object allocation uses the same heap.
-The allocator writes Fox's dimension table for arrays and stores a record's dynamic type
-tag in the word before its fields so `IS` and `WITH` work on extended records.
+The allocator writes Fox's dimension table for arrays and stores a record's
+dynamic type tag in the word before its fields so `IS` and `WITH` work on
+extended records.
 Arrays with traced elements retain their element tag and start with `NIL`
 references. The allocator returns `NIL` for realtime requests, size overflow,
 and mapping failure.
@@ -508,6 +510,9 @@ the hosted heap it has no precise pointer maps; non-pointer values can retain
 blocks. Dead small blocks are cleared on reuse; dead large mappings are
 unmapped. Small chunks stay mapped. `HeapSweepProbe.Mod` exercises this
 protocol; normal allocations do not trigger collection or finalization.
+The CLI binds loaded calls to `KernelCollector.Enable` and `Collect` to the
+same resident collector. No additional `.Obj` or `.Sym` files are needed
+at run time for these calls.
 The loader checks the exact Fox fingerprint on **each** reference before any
 module body runs. A name-only reference, an unlisted resident symbol or an
 explicit replacement `KernelIO.Obj` is rejected. `Check` and `Relocate` still
