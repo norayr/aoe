@@ -271,6 +271,14 @@ every input and publishes the executable by same-directory rename only after
 linking and writing succeed. It does not need `.Sym` files. This is the Linux
 amd64 ELF subset, not a port of all the hosted `Linker.Link` options or formats.
 
+`files.Tool` builds the kernel target's read-only `Files` subset after
+`streams.Tool`. `Files.Old` snapshots a regular file into traced memory and
+closes the descriptor before returning, so Fox-style readers can outlive
+the descriptor without depending on finalizers. Seekable `Files.Reader`
+instances have separate cursors; replacing the input path does not change
+existing snapshots. This is the compiler input interface, not the hosted
+file system service or a writable `Files` implementation.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

@@ -989,6 +989,20 @@ done
     [ ! -e incompatible ] || fail 'incompatible object produced an output file'
 )
 echo 'PASS: kernel-only ELF linker relinks itself and the shell from .Obj files'
+run "$runner" < "$distribution/kernel/amd64/files.Tool"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FilesInputProbe.Mod"
+run ./kernelld filesinputprobe KernelArguments KernelInstances Builtins FilesInputProbe
+mkdir "$tmp/files-input"
+cp filesinputprobe "$tmp/files-input/"
+(
+    cd "$tmp/files-input"
+    awk 'BEGIN { for (i=0;i<9001;i++) printf "%c",65+i%26 }' > 'source input.Mod'
+    printf Z > replacement.Mod
+    : > empty.Mod
+    mkfifo 'not regular'
+    run sh -c 'ulimit -n 16; exec ./filesinputprobe'
+)
+echo 'PASS: A2 file readers seek through snapshots without retaining file descriptors'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'
