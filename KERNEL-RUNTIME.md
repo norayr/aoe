@@ -236,6 +236,14 @@ durability. `LinuxAMD64Files` supplies descriptor open/close and metadata.
 `FileStreamsProbe.Mod` exercises a sparse offset above 4 GiB, along with
 buffer boundaries, EOF, seek recovery, and write errors.
 
+`KernelFileOutput` implements the temporary-file part of A2's
+`UnixFiles.New0`/`Register0` contract. `Begin` opens an exclusive temporary
+file in the destination directory. Write through the borrowed descriptor,
+flush and check the writer, then call `Commit` to replace the target name or
+`Abort` to discard the temporary file. The directory descriptor pins the
+destination through working-directory changes. `Commit` atomically replaces
+one name; it is not a crash-durability guarantee or a multi-file transaction.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

@@ -5,3 +5,4 @@ Compiler.Compile -p=KernelAMD64 ../../source/RealConversions.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/Streams.Mod
 Compiler.Compile -p=KernelAMD64 LinuxAMD64Files.Mod
 Compiler.Compile -p=KernelAMD64 KernelFileStreams.Mod
+Compiler.Compile -p=KernelAMD64 KernelFileOutput.Mod

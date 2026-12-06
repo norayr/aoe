@@ -931,6 +931,15 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FileSt
 run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=filestreamsprobe --executable KernelArguments KernelInstances Builtins FileStreamsProbe
 run ./filestreamsprobe
 echo 'PASS: positioned A2 file streams, independent cursors, 64-bit sparse offsets, EOF and I/O errors'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FileOutputProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=fileoutputprobe --executable KernelArguments KernelInstances Builtins FileOutputProbe
+mkdir -p 'output place/blocked'
+run ./fileoutputprobe
+[ -x 'output place/test.Obj' ] && [ -d 'output place/blocked' ] || fail 'atomic output mode or rename failure'
+for file in 'output place'/.aoe-output-*; do
+    [ ! -e "$file" ] || fail 'atomic output left a temporary file'
+done
+echo 'PASS: atomic output commit, abort and rename failure, with the destination directory pinned'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'

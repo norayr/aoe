@@ -4,9 +4,10 @@ MODULE LinuxAMD64Files;
 IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 
 CONST ReadOnly* = 0; ReadWrite* = 2; Create* = 40H; Exclusive* = 80H; Truncate* = 200H;
-	CloseOnExec* = 80000H;
+	Directory* = 10000H; CloseOnExec* = 80000H; PathOnly* = 200000H;
 	Interrupted = -4; Invalid = -22; AtCwd = -100;
-	Openat = 257; CloseFd = 3; Fstat = 5; Pread = 17; Pwrite = 18;
+	Openat = 257; Unlinkat = 263; Renameat = 264;
+	CloseFd = 3; Fstat = 5; Pread = 17; Pwrite = 18;
 	Regular = 8;
 
 TYPE Status* = RECORD device*,inode*: UNSIGNED64; bytes*,modified*,modifiedNanos*: SIGNED64; mode*: UNSIGNED32 END;
@@ -19,14 +20,35 @@ TYPE Status* = RECORD device*,inode*: UNSIGNED64; bytes*,modified*,modifiedNanos
 		unused: ARRAY 3 OF SIGNED64
 	END;
 
-PROCEDURE Open*(CONST path: ARRAY OF CHAR; flags: SIGNED32; mode: UNSIGNED32): SIGNED64;
-VAR n,result: SIGNED64;
+PROCEDURE ValidName(CONST path: ARRAY OF CHAR): BOOLEAN;
+VAR n: SIGNED64;
 BEGIN
 	n := 0; WHILE (n < LEN(path)) & (path[n] # 0X) DO INC(n) END;
-	IF (n = 0) OR (n = LEN(path)) THEN RETURN Invalid END;
-	REPEAT result := Sys.Call6(Openat,AtCwd,ADDRESS OF path[0],flags,mode,0,0) UNTIL result # Interrupted;
+	RETURN (n > 0) & (n < LEN(path))
+END ValidName;
+
+PROCEDURE OpenAt*(dir: SIGNED32; CONST path: ARRAY OF CHAR; flags: SIGNED32; mode: UNSIGNED32): SIGNED64;
+VAR result: SIGNED64;
+BEGIN
+	IF ~ValidName(path) THEN RETURN Invalid END;
+	REPEAT result := Sys.Call6(Openat,dir,ADDRESS OF path[0],flags,mode,0,0) UNTIL result # Interrupted;
 	RETURN result
-END Open;
+END OpenAt;
+
+PROCEDURE Open*(CONST path: ARRAY OF CHAR; flags: SIGNED32; mode: UNSIGNED32): SIGNED64;
+BEGIN RETURN OpenAt(AtCwd,path,flags,mode) END Open;
+
+PROCEDURE UnlinkAt*(dir: SIGNED32; CONST path: ARRAY OF CHAR): SIGNED64;
+BEGIN
+	IF ~ValidName(path) THEN RETURN Invalid END;
+	RETURN Sys.Call3(Unlinkat,dir,ADDRESS OF path[0],0)
+END UnlinkAt;
+
+PROCEDURE RenameAt*(dir: SIGNED32; CONST old,new: ARRAY OF CHAR): SIGNED64;
+BEGIN
+	IF ~ValidName(old) OR ~ValidName(new) THEN RETURN Invalid END;
+	RETURN Sys.Call6(Renameat,dir,ADDRESS OF old[0],dir,ADDRESS OF new[0],0,0)
+END RenameAt;
 
 (* Do not retry close after EINTR: Linux has already released the fd number. *)
 PROCEDURE Close*(fd: SIGNED32): SIGNED64;
