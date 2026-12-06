@@ -6,7 +6,7 @@ IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 CONST ReadOnly* = 0; ReadWrite* = 2; Create* = 40H; Exclusive* = 80H; Truncate* = 200H;
 	NonBlocking* = 800H; Directory* = 10000H; CloseOnExec* = 80000H; PathOnly* = 200000H;
 	Interrupted = -4; Invalid = -22; AtCwd = -100;
-	Openat = 257; Unlinkat = 263; Renameat = 264;
+	Openat = 257; Mkdirat = 258; Unlinkat = 263; Renameat = 264;
 	CloseFd = 3; Fstat = 5; Pread = 17; Pwrite = 18;
 	Regular = 8;
 
@@ -37,6 +37,12 @@ END OpenAt;
 
 PROCEDURE Open*(CONST path: ARRAY OF CHAR; flags: SIGNED32; mode: UNSIGNED32): SIGNED64;
 BEGIN RETURN OpenAt(AtCwd,path,flags,mode) END Open;
+
+PROCEDURE MakeDirectory*(CONST path: ARRAY OF CHAR; mode: UNSIGNED32): SIGNED64;
+BEGIN
+	IF ~ValidName(path) THEN RETURN Invalid END;
+	RETURN Sys.Call3(Mkdirat,AtCwd,ADDRESS OF path[0],mode)
+END MakeDirectory;
 
 PROCEDURE UnlinkAt*(dir: SIGNED32; CONST path: ARRAY OF CHAR): SIGNED64;
 BEGIN

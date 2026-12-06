@@ -1003,6 +1003,19 @@ cp filesinputprobe "$tmp/files-input/"
     run sh -c 'ulimit -n 16; exec ./filesinputprobe'
 )
 echo 'PASS: A2 file readers seek through snapshots without retaining file descriptors'
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/FilesOutputProbe.Mod"
+run ./kernelld filesoutputprobe2 KernelArguments KernelInstances Builtins FilesOutputProbe
+mkdir "$tmp/files-output"
+cp filesoutputprobe2 "$tmp/files-output/"
+(
+    cd "$tmp/files-output"
+    run sh -c 'ulimit -n 16; exec ./filesoutputprobe2'
+    [ -f obj/amd64/empty.Sym ] && [ ! -s obj/amd64/empty.Sym ] || fail 'empty symbol output not published'
+    for file in obj/.aoe-output-* obj/amd64/.aoe-output-*; do
+        [ ! -e "$file" ] || fail 'Files.Register left a temporary file'
+    done
+)
+echo 'PASS: A2 file writers publish compiler outputs without retained descriptors'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'
