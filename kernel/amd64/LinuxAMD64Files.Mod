@@ -4,7 +4,7 @@ MODULE LinuxAMD64Files;
 IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 
 CONST ReadOnly* = 0; ReadWrite* = 2; Create* = 40H; Exclusive* = 80H; Truncate* = 200H;
-	Directory* = 10000H; CloseOnExec* = 80000H; PathOnly* = 200000H;
+	NonBlocking* = 800H; Directory* = 10000H; CloseOnExec* = 80000H; PathOnly* = 200000H;
 	Interrupted = -4; Invalid = -22; AtCwd = -100;
 	Openat = 257; Unlinkat = 263; Renameat = 264;
 	CloseFd = 3; Fstat = 5; Pread = 17; Pwrite = 18;

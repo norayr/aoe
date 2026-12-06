@@ -159,6 +159,7 @@ mkdir -p "$tmp/static/kernel/amd64" "$tmp/static/source"
 cp "$distribution"/kernel/amd64/*.Mod "$distribution/kernel/amd64/build.Tool" "$tmp/static/kernel/amd64/"
 cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
 cp "$distribution/source/Linker.Mod" "$tmp/static/source/"
+cp "$distribution/source/LinuxAMD64ELF.Mod" "$tmp/static/source/"
 cp "$distribution/source/AMD64.Builtins.Mod" "$tmp/static/source/"
 cp "$distribution/source/Streams.Mod" "$distribution/source/RealConversions.Mod" "$tmp/static/source/"
 for mod in BitSets Strings StringPool ObjectFile Diagnostics GenericLinker; do
@@ -958,6 +959,36 @@ run ./nativelinkprobe both
 run "$runner" Linker.Link -p=Linux64 --useAll --path=obj/amd64/ --fileName=hosted.raw KernelPlugin
 cmp native.raw hosted.raw || fail 'native A2 generic linker differs from hosted raw linker'
 echo 'PASS: native A2 ObjectFile and GenericLinker resolve Fox objects and match hosted raw output'
+run "$runner" < "$distribution/kernel/amd64/ld.Tool"
+ldtree="$tmp/ld-only"
+mkdir -p "$ldtree/obj/amd64"
+cp kernelld "$ldtree/"
+# Only freestanding .Obj files belong in the kernel linker's project.
+for file in obj/amd64/*.Obj; do
+    case "$file" in */Linker.Obj|*/LinuxAMD64ELF.Obj) continue;; esac
+    cp "$file" "$ldtree/obj/amd64/"
+done
+(
+    cd "$ldtree"
+    run ./kernelld 'second linker' KernelArguments KernelInstances Builtins KernelLD
+    cmp kernelld 'second linker' || fail 'kernel linker disagrees with hosted ELF output'
+    run './second linker' third KernelArguments KernelInstances Builtins KernelLD
+    cmp 'second linker' third || fail 'successive kernel-linked linkers differ'
+    run env LC_ALL=C readelf -lW third
+    if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'kernel-linked linker needs dynamic loading'; fi
+    run ./third 'kernel shell' KernelArguments KernelInstances KernelCLI
+    cmp 'kernel shell' "$tmp/static/kernel/amd64/kernelcli" || fail 'kernel-linked shell differs'
+    run './kernel shell' -c 'System.Show linked-on-the-kernel'
+    contains 'linked-on-the-kernel'
+    reject ./third third KernelPlugin
+    contains 'missing opening procedure'
+    cmp 'second linker' third || fail 'failed link replaced existing executable'
+    cp "$tmp/cli-only/untagged.Obj" obj/amd64/Measure.Obj
+    reject ./third incompatible KernelPlugin
+    contains 'missing linux-amd64-v1 marker'
+    [ ! -e incompatible ] || fail 'incompatible object produced an output file'
+)
+echo 'PASS: kernel-only ELF linker relinks itself and the shell from .Obj files'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'

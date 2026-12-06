@@ -1,6 +1,7 @@
 # Run from this directory: ../../aoe < build.Tool
 # This builds the runtime and kernelhello. To build kernelcopy next: ../../aoe < copy.Tool
 # Bootstrap the hosted ELF64 linker from source with the installed compiler.
+Compiler.Compile -p=Unix64 ../../source/LinuxAMD64ELF.Mod
 Compiler.Compile -p=Unix64 ../../source/Linker.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/LinuxAMD64Syscalls.Mod
 Compiler.Compile -p=KernelAMD64 KernelSignals.Mod

@@ -1,6 +1,6 @@
 MODULE Linker;	(* AUTHOR "negelef"; PURPOSE "Object File Linker"; *)
 
-IMPORT Commands, Options, Diagnostics, Files, GenericLinker, ObjectFile, BitSets, Strings, Streams, Unix;
+IMPORT Commands, Options, Diagnostics, Files, GenericLinker, ObjectFile, BitSets, Strings, Streams, Unix, ELF := LinuxAMD64ELF;
 
 TYPE
 	ExportName = ARRAY 128 OF CHAR;
@@ -180,67 +180,31 @@ BEGIN
 	RETURN this;
 END Align;
 
-(* Static Linux amd64 image. Reserve the headers and size the RX sections in
-   the linker's preallocation pass so relocations can address data in any
-   input module, irrespective of module order. *)
-CONST ELF64Page = 4096; ELF64Header = 64; ELF64Phdr = 56;
 TYPE ELF64Image = OBJECT (Arrangement)
-	VAR rxEnd, rxCursor, rwStart, rwCursor, entry: SIZE;
+	VAR layout: ELF.Layout;
 
 	PROCEDURE &InitImage(base: GenericLinker.Address);
 	BEGIN
-		InitArrangement(base);
-		rxCursor := ELF64Header + 3 * ELF64Phdr; rxEnd := rxCursor
+		InitArrangement(base); ELF.Init(layout,base)
 	END InitImage;
 
 	PROCEDURE Preallocate(CONST section: ObjectFile.Section);
-	BEGIN
-		IF (section.type # ObjectFile.Data) & (section.alignment > 0) & ~section.fixed THEN
-			rxEnd := Align(rxEnd, section.alignment)
-		END;
-		IF section.type # ObjectFile.Data THEN INC(rxEnd, section.bits.GetSize() DIV 8) END
-	END Preallocate;
+	BEGIN ELF.Preallocate(layout,section) END Preallocate;
 
 	PROCEDURE Allocate(CONST section: ObjectFile.Section): GenericLinker.Address;
-	VAR offset, size: SIZE; placed: ObjectFile.Section;
+	VAR offset: SIGNED64; placed: ObjectFile.Section;
 	BEGIN
-		IF section.fixed OR (section.unit # 8) OR (section.bits.GetSize() MOD 8 # 0) OR
-			((section.alignment > 0) & (ELF64Page MOD section.alignment # 0)) THEN
-			RETURN GenericLinker.InvalidAddress
-		END;
-		IF rwStart = 0 THEN rwStart := Align(rxEnd, ELF64Page); rwCursor := rwStart END;
-		IF section.type = ObjectFile.Data THEN offset := rwCursor ELSE offset := rxCursor END;
-		IF section.alignment > 0 THEN offset := Align(offset, section.alignment) END;
-		size := section.bits.GetSize() DIV 8;
-		IF section.type = ObjectFile.Data THEN rwCursor := offset + size ELSE rxCursor := offset + size END;
-		IF (section.type = ObjectFile.EntryCode) & (entry = 0) & (size > 0) THEN entry := displacement + offset END;
+		offset := ELF.Place(layout,section);
+		IF offset < 0 THEN RETURN GenericLinker.InvalidAddress END;
 		placed := section; placed.fixed := TRUE; placed.alignment := displacement + offset;
 		RETURN Allocate^(placed)
 	END Allocate;
 END ELF64Image;
 
 PROCEDURE WriteELF64File(linker: GenericLinker.Linker; arrangement: Arrangement; writer: Files.Writer);
-VAR image: ELF64Image; i, fileEnd: SIZE;
-	PROCEDURE Segment(kind, flags: SIGNED32; offset, address, size, alignment: SIGNED64);
-	BEGIN
-		writer.RawInt32(kind); writer.RawInt32(flags); writer.RawInt64(offset);
-		writer.RawInt64(address); writer.RawInt64(address); writer.RawInt64(size);
-		writer.RawInt64(size); writer.RawInt64(alignment)
-	END Segment;
+VAR image: ELF64Image;
 BEGIN
-	image := arrangement(ELF64Image); fileEnd := image.bits.GetSize() DIV 8;
-	writer.Char(7FX); writer.String("ELF"); writer.Char(2X); writer.Char(1X); writer.Char(1X);
-	FOR i := 7 TO 15 DO writer.Char(0X) END;
-	writer.RawInt16(2); writer.RawInt16(62); writer.RawInt32(1);
-	writer.RawInt64(image.entry); writer.RawInt64(ELF64Header); writer.RawInt64(0); writer.RawInt32(0);
-	writer.RawInt16(ELF64Header); writer.RawInt16(ELF64Phdr); writer.RawInt16(3);
-	writer.RawInt16(0); writer.RawInt16(0); writer.RawInt16(0);
-	Segment(1, 5, 0, image.displacement, image.rxEnd, ELF64Page);
-	IF image.rwCursor > image.rwStart THEN
-		Segment(1, 6, image.rwStart, image.displacement + image.rwStart, image.rwCursor - image.rwStart, ELF64Page)
-	ELSE Segment(0, 0, 0, 0, 0, 0) END;
-	Segment(6474E551H, 6, 0, 0, 0, 16); (* PT_GNU_STACK *)
-	FOR i := writer.Pos() TO fileEnd - 1 DO writer.Char(CHR(image.bits.GetBits(i*8, 8))) END
+	image := arrangement(ELF64Image); ELF.Write(image.layout,image.bits,writer)
 END WriteELF64File;
 
 PROCEDURE ReadObjectFile*(CONST moduleName, path, extension: ARRAY OF CHAR; linker: GenericLinker.Linker; moduleList: GenericLinker.HashTableSegmentedName);
@@ -1090,7 +1054,7 @@ BEGIN
 	dataFileFormat := GetFileFormat (options, "dataFileFormat", codeFileFormat);
 
 	IF options.GetString("fileFormat", format) & (format = "ELF64") THEN
-		IF (codeFileName # dataFileName) OR (codeDisplacement <= 0) OR (codeDisplacement MOD ELF64Page # 0) THEN
+		IF (codeFileName # dataFileName) OR (codeDisplacement <= 0) OR (codeDisplacement MOD ELF.Page # 0) THEN
 			context.error.String("ELF64 requires one output and a page-aligned positive displacement"); context.error.Ln;
 			context.result := Commands.CommandError; RETURN
 		END;
@@ -1127,7 +1091,7 @@ BEGIN
 	END;
 	(* do linking after having read in all blocks to account for potential constraints *)
 	IF ~linker.error THEN linker.Link; END;
-	IF ~linker.error & (image # NIL) & (image.entry = 0) THEN linker.Error("ELF64", "missing opening procedure") END;
+	IF ~linker.error & (image # NIL) & (image.layout.entry = 0) THEN linker.Error("ELF64", "missing opening procedure") END;
 
 	IF ~linker.error & CheckExports(code.exportInfo, context.error) THEN
 		IF (code.displacement # 0) & (linker.log # NIL) THEN linker.log.String("code displacement 0"); linker.log.Hex(code.displacement,-8); linker.log.String("H"); linker.log.Ln END;

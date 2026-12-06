@@ -251,8 +251,25 @@ The kernel heap supplies Fox's `CopyRecord` and `CopyArray` hooks using
 simple-metadata sizes; no write barrier is needed while collection stops all
 mutators. `NativeLinkProbe.Mod` feeds ordinary Fox `.Obj` files to the native
 generic linker through file streams. It rejects a missing symbol, then links
-the complete inputs to byte-identical hosted raw output. The full `Linker.Link`
-command and ELF output are not yet ported to run on the kernel runtime.
+the complete inputs to byte-identical hosted raw output.
+
+After `linker.Tool`, `../../aoe < ld.Tool` bootstraps the standalone
+`kernelld`. It shares the ELF64 encoder in `source/LinuxAMD64ELF.Mod` with
+the hosted linker, with distinct `.Obj` names for the two ABIs. The kernel
+linker can then rebuild itself from trusted, compiler-produced `.Obj` files:
+
+```sh
+./kernelld kernelld-next KernelArguments KernelInstances Builtins KernelLD
+cmp kernelld kernelld-next
+```
+
+`kernelld OUTPUT MODULE [MODULE ...]` looks in `obj/amd64/`, recursively loads
+declared imports, and runs initializers in dependency order in the resulting
+ELF. Name modules that supply implicit Fox runtime fixups explicitly if they
+are not in the import graph. The linker checks the `linux-amd64-v1` marker on
+every input and publishes the executable by same-directory rename only after
+linking and writing succeed. It does not need `.Sym` files. This is the Linux
+amd64 ELF subset, not a port of all the hosted `Linker.Link` options or formats.
 
 ## Running an active-object CLI filter
 

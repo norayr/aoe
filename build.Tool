@@ -45,6 +45,7 @@ Compiler.Compile -p=Unix64 source/CommandInfo.Mod
 Compiler.Compile -p=Unix64 source/ShellCommands.Mod
 Compiler.Compile -p=Unix64 source/Shell.Mod
 Compiler.Compile -p=Unix64 source/StdIOShell.Mod
+Compiler.Compile -p=Unix64 source/LinuxAMD64ELF.Mod
 Compiler.Compile -p=Unix64 source/Linker.Mod
 Compiler.Compile -p=Unix64 source/Locks.Mod
 Compiler.Compile -p=Unix64 source/Debugging.Mod
