@@ -161,6 +161,9 @@ cp "$distribution/source/LinuxAMD64Syscalls.Mod" "$tmp/static/source/"
 cp "$distribution/source/Linker.Mod" "$tmp/static/source/"
 cp "$distribution/source/AMD64.Builtins.Mod" "$tmp/static/source/"
 cp "$distribution/source/Streams.Mod" "$distribution/source/RealConversions.Mod" "$tmp/static/source/"
+for mod in BitSets Strings StringPool ObjectFile Diagnostics GenericLinker; do
+    cp "$distribution/source/$mod.Mod" "$tmp/static/source/"
+done
 cd "$tmp/static/kernel/amd64"
 run "$runner" < build.Tool
 run "$runner" < "$distribution/kernel/amd64/copy.Tool"
@@ -396,6 +399,8 @@ run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/HeapRe
     run "$plugincli" KernelObjects.Inspect --sections < obj/amd64/HeapRecordProbe.Obj
     contains 'Heaps.NewRec'
     contains 'Heaps.NewArray'
+    contains 'Heaps.CopyRecord'
+    contains 'Heaps.CopyArray'
     run "$plugincli" HeapRecordProbe.Check
 )
 echo 'PASS: loaded commands allocating raw storage, arrays and extensible records'
@@ -940,6 +945,19 @@ for file in 'output place'/.aoe-output-*; do
     [ ! -e "$file" ] || fail 'atomic output left a temporary file'
 done
 echo 'PASS: atomic output commit, abort and rename failure, with the destination directory pinned'
+run "$runner" < "$distribution/kernel/amd64/linker.Tool"
+run "$runner" Compiler.Compile -p=KernelAMD64 "$distribution/examples/plugin/Measure.Mod" \
+    "$distribution/examples/plugin/KernelPlugin.Mod" "$distribution/tests/kernel/NativeLinkProbe.Mod"
+run "$runner" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=nativelinkprobe --executable KernelArguments KernelInstances Builtins NativeLinkProbe
+run env LC_ALL=C readelf -lW nativelinkprobe
+if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'nativelinkprobe needs dynamic loading'; fi
+if ./nativelinkprobe; then fail 'native linker accepted an unresolved symbol'
+else [ "$?" -eq 4 ] || fail 'native linker failed before checking the unresolved symbol'; fi
+[ ! -e native.raw ] || fail 'failed native link wrote output'
+run ./nativelinkprobe both
+run "$runner" Linker.Link -p=Linux64 --useAll --path=obj/amd64/ --fileName=hosted.raw KernelPlugin
+cmp native.raw hosted.raw || fail 'native A2 generic linker differs from hosted raw linker'
+echo 'PASS: native A2 ObjectFile and GenericLinker resolve Fox objects and match hosted raw output'
 run env LC_ALL=C readelf -lW kernelhello
 awk '$1 == "LOAD" {n++; if ($7 == "R" && $8 == "E") rx++; if ($7 == "RW" && NF == 8) rw++}
      END {exit !(n == 2 && rx == 1 && rw == 1)}' "$tmp/output" || fail 'expected separate RX and RW loads'

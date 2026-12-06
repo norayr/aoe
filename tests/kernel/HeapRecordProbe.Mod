@@ -9,9 +9,11 @@ TYPE Base = POINTER TO BaseDesc;
 	ChildDesc = RECORD (BaseDesc) tail: ARRAY 4097 OF CHAR END;
 	Links = POINTER TO ARRAY OF Base;
 	Rows = POINTER TO ARRAY OF ARRAY 3 OF BaseDesc;
+	Pair = ARRAY 2 OF Base;
+	Holder = POINTER TO RECORD item: BaseDesc; pair: Pair END;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED32;
-VAR a, b: Base; c: Child; links: Links; rows: Rows; n: SIGNED32;
+VAR a, b: Base; c: Child; links: Links; rows: Rows; x,y: Holder; n: SIGNED32;
 BEGIN
 	NEW(a); NEW(c);
 	IF (a = NIL) OR (c = NIL) OR (a = c) THEN RETURN 1 END;
@@ -33,6 +35,10 @@ BEGIN
 	IF (rows[0,0].link # NIL) OR (rows[n-1,2].link # NIL) THEN RETURN 10 END;
 	rows[n-1,2].link := links[n-1]; rows[n-1,2].value := 42;
 	IF (rows[n-1,2].link # c) OR (rows[n-1,2].value # 42) OR (rows[n-1,1].value # 0) THEN RETURN 11 END;
+	NEW(x); NEW(y); IF (x = NIL) OR (y = NIL) THEN RETURN 12 END;
+	x.item.link := c; x.item.value := 17; x.pair[0] := a; x.pair[1] := c;
+	y.item := x.item; y.pair := x.pair;
+	IF (y.item.link # c) OR (y.item.value # 17) OR (y.pair[0] # a) OR (y.pair[1] # c) THEN RETURN 13 END;
 	RETURN 0
 END Check;
 

@@ -244,6 +244,16 @@ flush and check the writer, then call `Commit` to replace the target name or
 destination through working-directory changes. `Commit` atomically replaces
 one name; it is not a crash-durability guarantee or a multi-file transaction.
 
+After `streams.Tool`, `../../aoe < linker.Tool` builds the existing A2
+`ObjectFile` and `GenericLinker` modules and their dependencies for this
+runtime. A small `KernelLog` backend sends their diagnostics to descriptor 2.
+The kernel heap supplies Fox's `CopyRecord` and `CopyArray` hooks using
+simple-metadata sizes; no write barrier is needed while collection stops all
+mutators. `NativeLinkProbe.Mod` feeds ordinary Fox `.Obj` files to the native
+generic linker through file streams. It rejects a missing symbol, then links
+the complete inputs to byte-identical hosted raw output. The full `Linker.Link`
+command and ELF output are not yet ported to run on the kernel runtime.
+
 ## Running an active-object CLI filter
 
 From the repository root, using the shipped compiler:

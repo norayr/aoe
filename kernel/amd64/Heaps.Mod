@@ -152,6 +152,23 @@ BEGIN
 	dest := SYSTEM.VAL(ANY,base)
 END NewArray;
 
+(* Fox may emit A2's CopyRecord/CopyArray hooks for assignments containing
+   references. The simple tag starts with the byte size; this collector
+   only runs while mutators are stopped, so no marking barrier is needed. *)
+PROCEDURE CopyRecord*(src,dest,tag: ADDRESS);
+VAR bytes: SIGNED64;
+BEGIN
+	SYSTEM.GET(tag,bytes); SYSTEM.MOVE(src,dest,bytes)
+END CopyRecord;
+
+PROCEDURE CopyArray*(src,dest,tag: ADDRESS; elements: SIGNED64);
+VAR bytes: SIGNED64;
+BEGIN
+	SYSTEM.GET(tag,bytes);
+	IF (bytes < 0) OR (elements < 0) OR ((bytes > 0) & (elements > MAX(SIGNED64) DIV bytes)) THEN HALT(105) END;
+	SYSTEM.MOVE(src,dest,bytes*elements)
+END CopyArray;
+
 (* Internal collector protocol. Acquire before parking workers, so none can
    be parked holding heapLock. Once they are parked, register all roots,
    then Finish before resuming them. Abort with Finish(FALSE) without scanning

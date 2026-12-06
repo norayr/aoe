@@ -11,6 +11,7 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	(* Fingerprints of kernel/amd64/Heaps.Mod, not the hosted SIZE signatures. *)
 	NewSysFP = 0F8716D2BFF62F243H; NewArrayFP = 082C2746F05512FF1H;
 	NewRecFP = 0F8716D2BFF61D54BH;
+	CopyRecordFP = 0F7F10B89699DC9FEH; CopyArrayFP = 0759F960195A2C8EBH;
 	EnableCollectorFP = 0B232954A189BA197H; CollectFP = 018509D442350834AH;
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
@@ -21,6 +22,8 @@ TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED6
 	SystemAlloc = PROCEDURE(VAR p: ANY; bytes: SIGNED64; realtime: BOOLEAN);
 	RecordAlloc = PROCEDURE(VAR p: ANY; tag: ADDRESS; realtime: BOOLEAN);
 	ArrayAlloc = PROCEDURE(CONST dimensions: ARRAY OF SIGNED64; tag: ADDRESS; staticElements,elementSize: SIGNED64; VAR dest: ANY);
+	RecordCopy = PROCEDURE(src,dest,tag: ADDRESS);
+	ArrayCopy = PROCEDURE(src,dest,tag: ADDRESS; elements: SIGNED64);
 	CollectorOp = PROCEDURE(): SIGNED64;
 
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
@@ -33,7 +36,7 @@ END Resident;
 PROCEDURE Lookup*(CONST h: H.Header; CONST name: H.Name; VAR fingerprint: SIGNED64): ADDRESS;
 VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	compare: StringCompare; copy: StringCopy; alloc: SystemAlloc; arrayAlloc: ArrayAlloc; recordAlloc: RecordAlloc;
-	gc: CollectorOp;
+	gc: CollectorOp; copyRecord: RecordCopy; copyArray: ArrayCopy;
 BEGIN
 	IF (name[1] < 0) OR (name[2] # -1) THEN RETURN 0 END;
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN
@@ -55,6 +58,10 @@ BEGIN
 			arrayAlloc := Heaps.NewArray; fingerprint := NewArrayFP; RETURN SYSTEM.VAL(ADDRESS,arrayAlloc)
 		ELSIF H.SegmentIs(h,name[1],"NewRec") THEN
 			recordAlloc := Heaps.NewRec; fingerprint := NewRecFP; RETURN SYSTEM.VAL(ADDRESS,recordAlloc)
+		ELSIF H.SegmentIs(h,name[1],"CopyRecord") THEN
+			copyRecord := Heaps.CopyRecord; fingerprint := CopyRecordFP; RETURN SYSTEM.VAL(ADDRESS,copyRecord)
+		ELSIF H.SegmentIs(h,name[1],"CopyArray") THEN
+			copyArray := Heaps.CopyArray; fingerprint := CopyArrayFP; RETURN SYSTEM.VAL(ADDRESS,copyArray)
 		END
 	ELSIF H.SegmentIs(h,name[0],"KernelCollector") THEN
 		IF H.SegmentIs(h,name[1],"Enable") THEN
