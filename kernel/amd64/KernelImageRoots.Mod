@@ -45,15 +45,27 @@ BEGIN
 	Check(M.Unlock(lock)); RETURN found
 END Remove;
 
-(* Prevent removal (and therefore unmapping) while visiting. Callbacks
-   must not reenter this registry or wait for a thread that might use it. *)
-PROCEDURE Visit*(visit: Visitor; arg: ADDRESS);
+(* Pin before taking the heap and thread registry locks. Do not acquire
+   the image lock after other threads have been parked. *)
+PROCEDURE Pin*;
+BEGIN Check(M.Lock(lock)) END Pin;
+
+PROCEDURE Unpin*;
+BEGIN Check(M.Unlock(lock)) END Unpin;
+
+PROCEDURE VisitPinned*(visit: Visitor; arg: ADDRESS);
 VAR p: RangePtr;
 BEGIN
 	IF visit = NIL THEN RETURN END;
-	Check(M.Lock(lock)); p := head;
-	WHILE p # NIL DO visit(arg,p.first,p.limit); p := p.next END;
-	Check(M.Unlock(lock))
+	p := head;
+	WHILE p # NIL DO visit(arg,p.first,p.limit); p := p.next END
+END VisitPinned;
+
+(* Prevent removal (and therefore unmapping) while visiting. Callbacks
+   must not take locks or wait for a thread that might use this registry. *)
+PROCEDURE Visit*(visit: Visitor; arg: ADDRESS);
+BEGIN
+	Pin; VisitPinned(visit,arg); Unpin
 END Visit;
 
 END KernelImageRoots.

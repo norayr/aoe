@@ -192,6 +192,7 @@ END MarkCandidate;
 PROCEDURE MarkRange*(first,limit: ADDRESS);
 VAR value: ADDRESS;
 BEGIN
+	IF (first >= limit) OR (limit-first < Word) THEN RETURN END;
 	INC(first,(-first) MOD Word);
 	WHILE first <= limit-Word DO
 		SYSTEM.GET(first,value); MarkCandidate(value); INC(first,Word)

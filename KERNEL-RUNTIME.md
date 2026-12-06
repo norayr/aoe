@@ -151,6 +151,17 @@ first initializer and removes it before unmapping. The command must still
 join its workers before returning. `Visit` keeps the listed ranges mapped
 while visiting, but does not stop writes to them.
 
+Standalone programs linked with `KernelArguments` as their first opening
+can opt in with `KernelCollector.Enable()` before starting workers, then
+call `Collect()` on the entry thread. It returns the number of blocks
+reclaimed, or a negative error. The collector pins loaded ranges and locks
+the heap **before** parking workers, then scans the entry stack, static and
+loaded globals, registered thread descriptors and arguments, and snapshots
+of active workers. It sweeps before resuming them. This is conservative:
+roots must appear in ordinary Fox stack slots, registers, or aligned words
+in the scanned regions. Foreign memory and addresses hidden by native code
+are not scanned. No collection is triggered automatically.
+
 `KernelMutexes` supplies a process-local, non-recursive mutex for freestanding
 threads. A zeroed mutex is unlocked. Uncontended acquisition and release use
 amd64 atomics; contended acquisition marks the mutex before entering the kernel

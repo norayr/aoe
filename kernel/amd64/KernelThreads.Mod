@@ -7,6 +7,8 @@ IMPORT SYSTEM, KernelStacks, F := KernelFutexes, M := KernelMutexes,
 TYPE Body* = PROCEDURE(arg: ADDRESS);
 	StackVisitor* = PROCEDURE(arg,bottom,top: ADDRESS);
 	PausedVisitor* = PROCEDURE(arg,bottom,top: ADDRESS; CONST regs: S.Registers);
+	ThreadRoot* = PROCEDURE(arg,descriptor,workerArg: ADDRESS);
+	PausedAction* = PROCEDURE(arg: ADDRESS);
 	Thread* = RECORD
 		stack,signalStack: KernelStacks.Stack;
 		tid: SIGNED32; (* naturally aligned futex word, also written by Linux *)
@@ -81,7 +83,7 @@ END CurrentStack;
 
 (* Visit mapped worker stacks, including exited workers not yet joined.
    Bounds stay mapped only during the call. This is not a suspension API:
-   the callback must not read live stack contents or reenter the registry. *)
+   the callback must not read live stack contents or take locks. *)
 PROCEDURE VisitStacks*(visit: StackVisitor; arg: ADDRESS);
 VAR worker: ThreadPtr;
 BEGIN
@@ -225,13 +227,14 @@ BEGIN
 	UnlockRegistry; RETURN result
 END EnablePause;
 
-(* Entry thread only. Visit each active worker with ALL active workers
-   parked. The visitor must not allocate, lock, reenter the registry, wait
-   for other threads, or retain addresses of temporary register snapshots. *)
-PROCEDURE PauseWorkers*(visit: PausedVisitor; arg: ADDRESS): SIGNED64;
+(* Entry thread only. With all active workers parked, first visit thread
+   descriptor and callback roots (even for exited but unjoined threads),
+   then active stacks/registers, then run finish, even if there are no workers.
+   Callbacks must not acquire locks, allocate, wait for workers, or keep
+   borrowed addresses. Failure runs no callbacks and resumes any parked workers. *)
+PROCEDURE PauseAndRun*(root: ThreadRoot; visit: PausedVisitor; finish: PausedAction; arg: ADDRESS): SIGNED64;
 VAR worker: ThreadPtr; pid,result: SIGNED64; tid: SIGNED32;
 BEGIN
-	IF visit = NIL THEN RETURN -22 END;
 	IF Current() # 0 THEN RETURN -35 END;
 	LockRegistry;
 	IF ~pauseEnabled THEN UnlockRegistry; RETURN -38 END;
@@ -256,9 +259,11 @@ BEGIN
 	IF result = 0 THEN
 		worker := registry;
 		WHILE worker # NIL DO
-			IF worker.active THEN visit(arg,worker.stack.bottom,worker.stack.top,worker.regs) END;
+			IF root # NIL THEN root(arg,SYSTEM.VAL(ADDRESS,worker),worker.arg) END;
+			IF worker.active & (visit # NIL) THEN visit(arg,worker.stack.bottom,worker.stack.top,worker.regs) END;
 			worker := worker.next
-		END
+		END;
+		IF finish # NIL THEN finish(arg) END
 	END;
 	worker := registry;
 	WHILE worker # NIL DO
@@ -269,6 +274,12 @@ BEGIN
 		worker := worker.next
 	END;
 	UnlockRegistry; RETURN result
+END PauseAndRun;
+
+PROCEDURE PauseWorkers*(visit: PausedVisitor; arg: ADDRESS): SIGNED64;
+BEGIN
+	IF visit = NIL THEN RETURN -22 END;
+	RETURN PauseAndRun(NIL,visit,NIL,arg)
 END PauseWorkers;
 
 (* Caller holds registryLock. The descriptor outlives the stack mapping. *)
