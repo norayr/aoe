@@ -278,9 +278,11 @@ amd64 ELF subset, also exposed as `Linker.Link` in the wide shell:
     --executable '--fileName=next shell' KernelArguments KernelInstances KernelCLI
 ```
 
-The command defaults to ELF64, `obj/amd64/`, and output `oberon`. It accepts
-`--silent`, and `--executable` enables execute bits. Inputs are module names,
-not filenames. Unsupported options (including link logs and other output
+The command defaults to ELF64, `obj/amd64/`, and output `oberon`. Without
+`--path`, an installed tool also searches its own `obj/amd64/` for missing
+modules; an explicit `--path` confines the entire link to that directory. It
+accepts `--silent`, and `--executable` enables execute bits. Inputs are module
+names, not filenames. Unsupported options (including link logs and other output
 formats) fail rather than being ignored. Unlike the standalone command,
 the shell command prints a success message unless `--silent` is given.
 
@@ -293,8 +295,12 @@ existing snapshots. `Files.New` and its single seekable writer build output
 in memory. `RegisterResult` flushes and atomically publishes it, or returns
 a negative error without replacing the old output; the A2 `Register`
 signature reports failures as a trap. Abandoned exports hold no open file.
-The subset also includes Fox's path and directory helpers. It does not
-implement mounted file systems or the hosted search path.
+The subset also includes Fox's path and directory helpers. Explicit source
+paths are opened as given. For `.Sym` imports, Fox checks the destination
+directory first, then the working directory, the project's `obj/amd64/`,
+and the installation's `obj/amd64/`. An existing project entry, even a
+dangling symlink, is not skipped in favor of the installation. This does not
+implement mounted file systems or `AOSPATH`.
 
 `fox.Tool` builds the existing Fox scanner, its basic support module, and
 A2 `Options` after `files.Tool` and `linker.Tool`. The kernel variants of
@@ -766,7 +772,9 @@ directory. Linux `/proc/self/exe` locates that installation even through a
 symlink or after moving it. Project objects take precedence: a present but
 invalid local object is not replaced by an installed one. Without procfs,
 local lookup still works. Explicit object paths continue to use sibling
-imports and do not search the installation.
+imports and do not search the installation. `kernelcc` and `kernelld` work
+from the same `bin/amd64/` layout; compilation still writes its artifacts to
+the project by default.
 
 For hosted compatibility, start from `Loader.LoadObj`, `GenericLinker` and
 `Modules.Initialize` as the reference contracts. The hosted loader locates

@@ -15,9 +15,11 @@ TYPE
 		VAR fileName: Files.FileName; module: SyntaxTree.Module; reader: Streams.Reader; scanner: Scanner.Scanner; parser: Parser.Parser;
 			checker: SemanticChecker.Checker;
 		BEGIN
-			Basic.Concat(fileName,path,moduleFileName,extension);
-			IF Trace THEN D.Ln; D.Str("importing "); D.Str(fileName); D.Ln; D.Update;  END;
 			module := NIL;
+			#IF KERNEL_FOX THEN
+			reader := Basic.GetSymbolReader(path,moduleFileName,extension,fileName);
+			#ELSE
+			Basic.Concat(fileName,path,moduleFileName,extension);
 			reader := Basic.GetFileReader(fileName);
 			IF (reader = NIL) & (path # "") THEN
 				(* The output directory need not contain every imported library.
@@ -25,6 +27,8 @@ TYPE
 				Basic.Concat(fileName, "", moduleFileName, extension);
 				reader := Basic.GetFileReader(fileName);
 			END;
+			#END
+			IF Trace THEN D.Ln; D.Str("importing "); D.Str(fileName); D.Ln; D.Update;  END;
 			IF reader # NIL THEN
 				scanner := Scanner.NewScanner(fileName, reader, reader.Pos(), diagnostics);
 				IF ~scanner.error THEN

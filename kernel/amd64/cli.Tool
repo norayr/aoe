@@ -1,9 +1,6 @@
 # Run after build.Tool in this directory: ../../aoe < cli.Tool
-Compiler.Compile -p=KernelAMD64 KernelArguments.Mod
 Compiler.Compile -p=KernelAMD64 POLPO.Texts.Mod
 Compiler.Compile -p=KernelAMD64 KernelBuiltinNames.Mod
-Compiler.Compile -p=KernelAMD64 KernelCommandNames.Mod
-Compiler.Compile -p=KernelAMD64 KernelObjectPaths.Mod
 Compiler.Compile -p=KernelAMD64 KernelIO.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjectHeaders.Mod
 # Compile the A2 implementation for the freestanding ABI, not the hosted object.

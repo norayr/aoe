@@ -43,22 +43,31 @@ BEGIN
 	RETURN res # -2
 END Shadow;
 
-PROCEDURE Find*(local: ADDRESS; flags: SIGNED64): SIGNED64;
-VAR full: Path; fd: SIGNED64; at,i: SIGNED32; ch: CHAR;
-	PROCEDURE Length(CONST directory: ARRAY OF CHAR): SIGNED32;
-	BEGIN RETURN SIGNED32(LEN(directory)-1) END Length;
+(* Search only for a basename in the installation. Explicit paths must never
+   become relative to the installed library directory. *)
+PROCEDURE OpenInstalled*(name: ADDRESS; flags: SIGNED64): SIGNED64;
+VAR full: Path; at,i: SIGNED32; ch: CHAR;
 BEGIN
-	fd := Open(local,flags); IF (fd # -2) OR (installed[0] = 0X) OR Shadow(local) THEN RETURN fd END;
-	(* Callers pass obj/amd64/Name.Obj; skip the shared relative directory. *)
-	IF ~Args.MatchesPrefix(local,Names.Directory) THEN RETURN fd END;
-	i := Length(Names.Directory); at := 0;
+	IF (installed[0] = 0X) OR (name = 0) OR Args.Matches(name,'') OR Args.Matches(name,'.') OR Args.Matches(name,'..') THEN RETURN -2 END;
+	i := 0; at := 0;
 	WHILE installed[at] # 0X DO full[at] := installed[at]; INC(at) END;
 	LOOP
 		IF at = LEN(full) THEN RETURN -36 END;
-		SYSTEM.GET(local+i,ch); full[at] := ch;
+		SYSTEM.GET(name+i,ch); full[at] := ch;
+		IF ch = '/' THEN RETURN -2 END;
 		IF ch = 0X THEN RETURN Open(ADDRESS OF full[0],flags) END;
 		INC(i); INC(at)
 	END
+END OpenInstalled;
+
+PROCEDURE Find*(local: ADDRESS; flags: SIGNED64): SIGNED64;
+VAR fd: SIGNED64;
+	PROCEDURE Length(CONST directory: ARRAY OF CHAR): SIGNED32;
+	BEGIN RETURN SIGNED32(LEN(directory)-1) END Length;
+BEGIN
+	fd := Open(local,flags);
+	IF (fd # -2) OR (installed[0] = 0X) OR ~Args.MatchesPrefix(local,Names.Directory) OR Shadow(local) THEN RETURN fd END;
+	RETURN OpenInstalled(local+Length(Names.Directory),flags)
 END Find;
 
 END KernelObjectPaths.

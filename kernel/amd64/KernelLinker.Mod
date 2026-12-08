@@ -3,15 +3,18 @@ MODULE KernelLinker;
 
 IMPORT SYSTEM, Args := KernelArguments, BitSets, Diagnostics, L := GenericLinker,
 	ELF := KernelELF64, F := LinuxAMD64Files, FS := KernelFileStreams,
-	Out := KernelFileOutput, O := ObjectFile, StringPool, S := Streams;
+	Out := KernelFileOutput, O := ObjectFile, StringPool, S := Streams, Paths := KernelObjectPaths;
 
 CONST Base = 08048000H; MaxDepth = 128;
 TYPE Name = ARRAY 128 OF CHAR;
 	Path* = ARRAY 4096 OF CHAR;
-	Options* = RECORD directory*,output*: Path; executable*: BOOLEAN END;
+	Options* = RECORD directory*,output*: Path; executable*,searchInstalled*: BOOLEAN END;
 
 PROCEDURE Defaults*(VAR options: Options);
-BEGIN options.directory := 'obj/amd64/'; options.output := ''; options.executable := TRUE END Defaults;
+BEGIN
+	options.directory := 'obj/amd64/'; options.output := '';
+	options.executable := TRUE; options.searchInstalled := TRUE
+END Defaults;
 
 TYPE Image = OBJECT (L.Arrangement)
 	VAR bits: BitSets.BitSet; layout: ELF.Layout;
@@ -139,7 +142,7 @@ END Header;
 (* Preserve A2 Linker.ReadObjectFile's dependency-first initialization order.
    Runtime-generated fixups not listed in requires must be supplied as roots. *)
 PROCEDURE Load(linker: Loader; table: L.HashTableSegmentedName; visiting,done: L.Block;
-	CONST directory: Path; CONST module: Name; depth: SIGNED32);
+	CONST options: Options; CONST module: Name; depth: SIGNED32);
 VAR reader: FS.Reader; offers,requires: O.NameList; key: O.SegmentedName; state: L.Block;
 	fd,status,i: SIGNED64; path: Path; imported: Name; stat: F.Status;
 BEGIN
@@ -148,8 +151,10 @@ BEGIN
 	IF state = done THEN RETURN END;
 	IF (state = visiting) OR (depth >= MaxDepth) THEN linker.Error(module,'cyclic or too-deep import graph'); RETURN END;
 	table.Put(key,visiting);
-	IF ~ObjectPath(directory,module,path) THEN linker.Error(module,'object path too long'); RETURN END;
-	fd := F.Open(path,F.ReadOnly+F.CloseOnExec+F.NonBlocking,0);
+	IF ~ObjectPath(options.directory,module,path) THEN linker.Error(module,'object path too long'); RETURN END;
+	IF options.searchInstalled THEN fd := Paths.Find(ADDRESS OF path[0],F.ReadOnly+F.CloseOnExec+F.NonBlocking)
+	ELSE fd := F.Open(path,F.ReadOnly+F.CloseOnExec+F.NonBlocking,0)
+	END;
 	IF fd < 0 THEN linker.Error(path,'cannot open object'); RETURN END;
 	IF (F.Stat(SIGNED32(fd),stat) # 0) OR ~F.IsRegular(stat) THEN linker.Error(path,'expected regular object file')
 	ELSE
@@ -161,7 +166,7 @@ BEGIN
 			IF (offers = NIL) OR (LEN(offers) # 1) OR (offers[0] # key) THEN linker.Error(path,'object does not offer requested module') END;
 			i := 0;
 			WHILE ~linker.error & (requires # NIL) & (i < LEN(requires)) DO
-				IF AsModule(requires[i],imported) THEN Load(linker,table,visiting,done,directory,imported,depth+1)
+				IF AsModule(requires[i],imported) THEN Load(linker,table,visiting,done,options,imported,depth+1)
 				ELSE linker.Error(path,'invalid import name') END;
 				INC(i)
 			END;
@@ -187,7 +192,7 @@ BEGIN
 		IF ~ReadWord(Args.Item(modules,i),module) OR ~Identifier(module) THEN
 			linker.Error('input','invalid module name'); RETURN 2
 		END;
-		Load(linker,table,visiting,done,options.directory,module,0);
+		Load(linker,table,visiting,done,options,module,0);
 		IF linker.error THEN RETURN 1 END
 	END;
 	linker.Link;

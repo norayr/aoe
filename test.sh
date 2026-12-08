@@ -1528,6 +1528,51 @@ MODULE
     done
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
     (
+        install="$tmp/relocated native tools"
+        project="$tmp/relocated project"
+        mkdir -p "$install/bin/amd64" "$install/obj/amd64" "$project"
+        cp "$bootstrap/kernelcc" "$bootstrap/kernelld" "$bootstrap/kernelcli" "$install/bin/amd64/"
+        cp "$bootstrap"/obj/amd64/* "$install/obj/amd64/"
+        cp "$symbols"/obj/amd64/DeepTypes.* "$install/obj/amd64/"
+        ln -s "$install/bin/amd64/kernelcli" "$tmp/native-link"
+        cd "$project"
+        cat > 'relocated command.Mod' <<'MODULE'
+MODULE Relocated;
+IMPORT DeepTypes, KernelIO;
+PROCEDURE Run*;
+VAR base: DeepTypes.Base; status: SIGNED64;
+BEGIN
+    base := DeepTypes.Make();
+    IF (base IS DeepTypes.Leaf) & (base.Value() = 42) THEN
+        status := KernelIO.WriteLine(1,'installed dependency OK')
+    END
+END Run;
+END Relocated.
+MODULE
+        run env PATH= "$tmp/native-link" Compiler.Compile 'relocated command.Mod'
+        [ -s obj/amd64/Relocated.Obj ] && [ -s obj/amd64/Relocated.Sym ] || fail 'relocated compile did not write project outputs'
+        [ ! -e "$install/obj/amd64/Relocated.Obj" ] && [ ! -e obj/amd64/DeepTypes.Sym ] || fail 'relocated compile changed the installed inputs'
+        run env PATH= "$tmp/native-link" Relocated.Run
+        contains 'installed dependency OK'
+        mkdir 'alternate output'
+        run env PATH= "$install/bin/amd64/kernelcc" '--destPath=alternate output/' 'relocated command.Mod'
+        cmp 'alternate output/Relocated.Sym' obj/amd64/Relocated.Sym || fail 'kernelcc did not find installed symbols with an explicit destination'
+        run env PATH= "$tmp/native-link" Linker.Link --executable '--fileName=relinked install' KernelArguments KernelInstances KernelCLI
+        cmp 'relinked install' "$bootstrap/kernelcli" || fail 'linking through installed objects changed the image'
+        run env PATH= "$install/bin/amd64/kernelld" 'linked standalone' KernelArguments KernelInstances KernelCLI
+        cmp 'relinked install' 'linked standalone' || fail 'kernelld did not find installed modules'
+        reject "$tmp/native-link" Linker.Link --path=obj/amd64/ '--fileName=relinked install' KernelArguments KernelInstances KernelCLI
+        contains 'cannot open object'
+        ln -s missing-symbols obj/amd64/DeepTypes.Sym
+        reject "$tmp/native-link" Compiler.Compile 'relocated command.Mod'
+        contains 'could not import DeepTypes'
+        cmp 'alternate output/Relocated.Sym' obj/amd64/Relocated.Sym || fail 'failed shadowed compile replaced project symbols'
+        printf 'not an object\n' > obj/amd64/KernelCLI.Obj
+        reject "$tmp/native-link" Linker.Link --executable '--fileName=relinked install' KernelArguments KernelInstances KernelCLI
+        contains 'expected FoxOFB v8'
+        cmp 'relinked install' "$bootstrap/kernelcli" || fail 'failed shadowed link replaced the image'
+    )
+    (
         cli="$bootstrap/kernelcli"
         mkdir -p "$tmp/wide-project/obj/amd64"
         cd "$tmp/wide-project"
@@ -1599,6 +1644,7 @@ echo 'PASS: native Fox semantic checking, textual symbol export and import, and 
 echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell alone rebuilds the native tools byte for byte'
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
+echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

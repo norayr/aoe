@@ -1,7 +1,7 @@
 MODULE KernelLD;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments, Diagnostics, IO := KernelIO, L := KernelLinker,
+IMPORT Args := KernelArguments, Diagnostics, IO := KernelIO, L := KernelLinker, KernelObjectPaths,
 	Streams, Sys := LinuxAMD64Syscalls;
 
 TYPE Messages = OBJECT (Diagnostics.Diagnostics)
@@ -20,4 +20,4 @@ BEGIN
 END Main;
 
 (* KernelArguments is the opening. Fall through the static initializers. *)
-BEGIN Sys.ExitThread(Main()) END KernelLD.
+BEGIN KernelObjectPaths.Init; Sys.ExitThread(Main()) END KernelLD.

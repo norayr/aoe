@@ -3,7 +3,8 @@ MODULE Files;
 (* Compiler bootstrap subset of A2's Files.Mod (Pieter Muller,
    ETH Zurich, 2001), using its seekable reader and writer contract. *)
 
-IMPORT SYSTEM, F := LinuxAMD64Files, Output := KernelFileOutput, Streams;
+IMPORT SYSTEM, F := LinuxAMD64Files, Output := KernelFileOutput, Streams,
+	Paths := KernelObjectPaths, Names := KernelCommandNames;
 
 CONST PrefixLength* = 16; NameLength* = 256;
 	PathDelimiter* = '/';
@@ -117,11 +118,9 @@ END ValidName;
 (* Fox keeps readers without closing them. Snapshot regular inputs into
    traced memory and close the descriptor before returning. A short read
    due to truncation ends the snapshot; subsequent growth is not read. *)
-PROCEDURE Old*(CONST name: ARRAY OF CHAR): File;
-VAR file: File; status: F.Status; fd,n,result: SIGNED64;
+PROCEDURE Snapshot(CONST name: ARRAY OF CHAR; fd: SIGNED64): File;
+VAR file: File; status: F.Status; n,result: SIGNED64;
 BEGIN
-	IF ~ValidName(name) THEN RETURN NIL END;
-	fd := F.Open(name,F.ReadOnly+F.CloseOnExec+F.NonBlocking,0);
 	IF fd < 0 THEN RETURN NIL END;
 	file := NIL;
 	IF (F.Stat(SIGNED32(fd),status) = 0) & F.IsRegular(status) & (status.bytes >= 0) THEN
@@ -143,7 +142,45 @@ BEGIN
 	result := F.Close(SIGNED32(fd));
 	IF result # 0 THEN RETURN NIL END;
 	RETURN file
+END Snapshot;
+
+CONST ReadFlags = F.ReadOnly+F.CloseOnExec+F.NonBlocking;
+
+PROCEDURE Old*(CONST name: ARRAY OF CHAR): File;
+BEGIN
+	IF ~ValidName(name) THEN RETURN NIL END;
+	RETURN Snapshot(name,F.Open(name,ReadFlags,0))
 END Old;
+
+(* Unlike Old, this is a search for a module interface, not a path supplied
+   by the user. An error on a present candidate ends the search. *)
+PROCEDURE OldSymbol*(CONST directory,module,extension: ARRAY OF CHAR; VAR chosen: FileName): File;
+VAR leaf,project: FileName; fd,m,e,d,p,i: SIGNED64;
+	PROCEDURE Open(CONST name: FileName): SIGNED64;
+	VAR result: SIGNED64;
+	BEGIN
+		result := F.Open(name,ReadFlags,0);
+		IF (result = -2) & Paths.Shadow(ADDRESS OF name[0]) THEN RETURN -40 END;
+		RETURN result
+	END Open;
+BEGIN
+	chosen := '';
+	m := TextLength(module); e := TextLength(extension); d := TextLength(directory); p := TextLength(Names.Directory);
+	IF (m = 0) OR (m = LEN(module)) OR (e = LEN(extension)) OR (d = LEN(directory)) OR
+		(d+m+e >= LEN(chosen)) OR (p+m+e >= LEN(project)) THEN RETURN NIL END;
+	COPY(module,leaf); FOR i := 0 TO e DO leaf[m+i] := extension[i] END;
+	COPY(directory,chosen); FOR i := 0 TO m+e DO chosen[d+i] := leaf[i] END;
+	fd := Open(chosen); IF fd # -2 THEN RETURN Snapshot(chosen,fd) END;
+	IF d # 0 THEN
+		fd := Open(leaf); IF fd # -2 THEN chosen := leaf; RETURN Snapshot(chosen,fd) END
+	END;
+	COPY(Names.Directory,project); FOR i := 0 TO m+e DO project[p+i] := leaf[i] END;
+	IF chosen # project THEN
+		fd := Open(project); IF fd # -2 THEN chosen := project; RETURN Snapshot(chosen,fd) END
+	END;
+	chosen := project;
+	RETURN Snapshot(chosen,Paths.OpenInstalled(ADDRESS OF leaf[0],ReadFlags))
+END OldSymbol;
 
 PROCEDURE OpenReader*(VAR b: Reader; file: File; pos: Position);
 BEGIN IF file = NIL THEN b := NIL ELSE NEW(b,file,pos) END END OpenReader;

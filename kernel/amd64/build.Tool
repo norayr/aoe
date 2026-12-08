@@ -4,6 +4,9 @@
 Compiler.Compile -p=Unix64 ../../source/LinuxAMD64ELF.Mod
 Compiler.Compile -p=Unix64 ../../source/Linker.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/LinuxAMD64Syscalls.Mod
+Compiler.Compile -p=KernelAMD64 KernelArguments.Mod
+Compiler.Compile -p=KernelAMD64 KernelCommandNames.Mod
+Compiler.Compile -p=KernelAMD64 KernelObjectPaths.Mod
 Compiler.Compile -p=KernelAMD64 KernelSignals.Mod
 Compiler.Compile -p=KernelAMD64 KernelStacks.Mod
 Compiler.Compile -p=KernelAMD64 KernelFutexes.Mod

@@ -27,6 +27,7 @@ BEGIN
 			Args.Matches(word,'--fileFormat=ELF64') OR Args.Matches(word,'--extension=.Obj') THEN
 			(* Already selected by the kernel backend. *)
 		ELSIF Args.MatchesPrefix(word,'--path=') THEN
+			options.searchInstalled := FALSE;
 			IF ~L.ReadWord(word+7,options.directory) THEN RETURN Bad('Linker.Link: invalid object directory') END
 		ELSIF Args.MatchesPrefix(word,'--fileName=') THEN
 			IF ~L.ReadWord(word+11,options.output) THEN RETURN Bad('Linker.Link: invalid output filename') END

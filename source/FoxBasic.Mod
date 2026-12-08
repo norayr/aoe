@@ -1288,12 +1288,11 @@ VAR
 		debug := TRUE;
 	END ActivateDebug;
 
-	PROCEDURE GetFileReader*(CONST filename: ARRAY OF CHAR): Streams.Reader;
+	PROCEDURE OpenFileReader(file: Files.File): Streams.Reader;
 	VAR
-		file: Files.File; fileReader: Files.Reader; offset: SIGNED32;
+		fileReader: Files.Reader; offset: SIGNED32;
 	BEGIN
 		(* Optimisation: skip header of oberon files and return a file reader instead of default text reader*)
-		file := Files.Old (filename);
 		IF file = NIL THEN RETURN NIL END;
 		NEW (fileReader, file, 0);
 		IF (fileReader.Get () = 0F0X) & (fileReader.Get () = 001X) THEN
@@ -1303,7 +1302,19 @@ VAR
 		ELSE fileReader.SetPos(0)
 		END;
 		RETURN fileReader
+	END OpenFileReader;
+
+	PROCEDURE GetFileReader*(CONST filename: ARRAY OF CHAR): Streams.Reader;
+	BEGIN
+		RETURN OpenFileReader(Files.Old(filename))
 	END GetFileReader;
+
+	#IF KERNEL_FOX THEN
+	PROCEDURE GetSymbolReader*(CONST path,name,extension: ARRAY OF CHAR; VAR chosen: Files.FileName): Streams.Reader;
+	BEGIN
+		RETURN OpenFileReader(Files.OldSymbol(path,name,extension,chosen))
+	END GetSymbolReader;
+	#END
 
 	PROCEDURE GetWriter*(w: Streams.Writer): Writer;
 	VAR writer: Writer;
