@@ -1,9 +1,13 @@
 MODULE KernelRuntimeExports;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelCollector, KernelIO;
+IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelCollector, KernelIO
+	#IF KERNEL_WIDE_SHELL THEN
+	, KernelInstances
+	#END
+	;
 
-(* The linux-amd64-v1 resident interface. Keep the procedure type beside its
+(* The v1/v2 resident interface. Keep the procedure type beside its
    Fox fingerprint so the static build also checks the implementation. *)
 CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP = 06885E0B24F425AD0H;
 	CurrentItemFP = 0CB67E277D7F2701BH;
@@ -13,6 +17,9 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	NewRecFP = 0F8716D2BFF61D54BH;
 	CopyRecordFP = 0F7F10B89699DC9FEH; CopyArrayFP = 0759F960195A2C8EBH;
 	EnableCollectorFP = 0B232954A189BA197H; CollectFP = 018509D442350834AH;
+	#IF KERNEL_WIDE_SHELL THEN
+	NewObjectFP = 02162737F382220BBH;
+	#END
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
 	ItemReader = PROCEDURE(CONST args: Args.List; index: SIGNED64): ADDRESS;
@@ -28,17 +35,32 @@ TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED6
 
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
+	#IF KERNEL_WIDE_SHELL THEN
+	IF H.SegmentIs(h,module,"KernelInstances") THEN RETURN TRUE END;
+	#END
 	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
 		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps") OR H.SegmentIs(h,module,"KernelCollector")
 END Resident;
 
 (* Called only for names whose first segment identifies a resident module. *)
-PROCEDURE Lookup*(CONST h: H.Header; CONST name: H.Name; VAR fingerprint: SIGNED64): ADDRESS;
+PROCEDURE Lookup*(CONST h: H.Header; CONST name: H.Name; VAR fingerprint: SIGNED64; VAR implicit: BOOLEAN): ADDRESS;
 VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	compare: StringCompare; copy: StringCopy; alloc: SystemAlloc; arrayAlloc: ArrayAlloc; recordAlloc: RecordAlloc;
 	gc: CollectorOp; copyRecord: RecordCopy; copyArray: ArrayCopy;
+	#IF KERNEL_WIDE_SHELL THEN
+	newObject: PROCEDURE(VAR obj: ADDRESS; tag: ADDRESS);
+	#END
 BEGIN
+	implicit := FALSE;
 	IF (name[1] < 0) OR (name[2] # -1) THEN RETURN 0 END;
+	#IF KERNEL_WIDE_SHELL THEN
+	IF H.SegmentIs(h,name[0],"KernelInstances") & H.SegmentIs(h,name[1],"NewObject") THEN
+		(* Fox's simple-metadata NEW emits a name-only fixup when
+		   KernelInstances is not a source import. No worker is started. *)
+		newObject := KernelInstances.NewObject; fingerprint := NewObjectFP; implicit := TRUE;
+		RETURN SYSTEM.VAL(ADDRESS,newObject)
+	END;
+	#END
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN
 		IF H.SegmentIs(h,name[1],"WriteLine") THEN
 			line := KernelIO.WriteLine; fingerprint := WriteLineFP; RETURN SYSTEM.VAL(ADDRESS,line)

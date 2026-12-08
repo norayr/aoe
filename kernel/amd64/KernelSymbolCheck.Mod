@@ -46,7 +46,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Error;
 
 		PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
-		VAR key: ARRAY 1024 OF CHAR; slot, entryKind: SIGNED32; address: ADDRESS; offered: SIGNED64;
+		VAR key: ARRAY 1024 OF CHAR; slot, entryKind: SIGNED32; address: ADDRESS; offered: SIGNED64; implicit: BOOLEAN;
 		BEGIN
 			IF strict & ~S.CheckMarker(kind,h,name,tagged) THEN
 				KernelIO.ErrorLine("incompatible kernel ABI marker"); RETURN -1
@@ -56,9 +56,9 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			IF slot < 0 THEN KernelIO.ErrorLine("symbol table limit exceeded"); RETURN -1 END;
 			IF (runImage # NIL) & Exports.Resident(h,name[0]) THEN
 				IF kind # S.Reference THEN Error(slot,"cannot redefine resident symbol: "); RETURN -1 END;
-				address := Exports.Lookup(h,name,offered);
+				address := Exports.Lookup(h,name,offered,implicit);
 				IF address = 0 THEN Error(slot,"unknown runtime export: "); RETURN -1 END;
-				IF fp # offered THEN Error(slot,"runtime fingerprint mismatch: "); RETURN -1 END;
+				IF (fp # offered) & ~((fp = 0) & implicit) THEN Error(slot,"runtime fingerprint mismatch: "); RETURN -1 END;
 				entries[slot].defined := TRUE; entries[slot].offered := offered;
 				runImage.Resident(slot,address); RETURN slot
 			END;

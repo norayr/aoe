@@ -14,4 +14,5 @@ Compiler.Compile -p=KernelAMD64Wide ../../source/FoxAMD64Assembler.Mod
 Compiler.Compile -p=KernelAMD64Wide ../../source/FoxGenericObjectFile.Mod
 Compiler.Compile -p=KernelAMD64Wide ../../source/FoxCodeGenerators.Mod
 Compiler.Compile -p=KernelAMD64Wide --define=UNIX,AMD64,KERNEL_FOX ../../source/FoxAMDBackend.Mod
+Compiler.Compile -p=KernelAMD64Wide KernelCompileCommand.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelCC.Mod

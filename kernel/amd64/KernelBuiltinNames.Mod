@@ -10,22 +10,36 @@ CONST Copy* = "KernelCopy.Run"; WC* = "KernelWC.Run";
 	ShowFile* = "System.ShowFile"; Show* = "System.Show"; Ln* = "System.Ln";
 	Source* = "Shell.Source"; Start* = "Shell.Start"; RunFile* = "Shell.RunFile"; Wait* = "Shell.Wait";
 	Alias* = "Shell.Alias"; Unalias* = "Shell.Unalias"; LoadAliases* = "Shell.LoadAliases"; SaveAliases* = "Shell.SaveAliases";
+	#IF KERNEL_WIDE_SHELL THEN
+	Compile* = "Compiler.Compile";
+	#END
 
 TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
 
 PROCEDURE IsModule*(name: ADDRESS): BOOLEAN;
 BEGIN
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Args.Matches(name,"Compiler") THEN RETURN TRUE END;
+	#END
 	RETURN Args.Matches(name,"KernelCopy") OR Args.Matches(name,"KernelObjects") OR Args.Matches(name,"KernelWC") OR
 		Args.Matches(name,"Shell") OR Args.Matches(name,"System")
 END IsModule;
 
 PROCEDURE Modules*(offer: Offer): BOOLEAN;
-BEGIN RETURN offer("KernelCopy") & offer("KernelObjects") & offer("KernelWC") & offer("Shell") & offer("System") END Modules;
+BEGIN
+	#IF KERNEL_WIDE_SHELL THEN
+	IF ~offer("Compiler") THEN RETURN FALSE END;
+	#END
+	RETURN offer("KernelCopy") & offer("KernelObjects") & offer("KernelWC") & offer("Shell") & offer("System")
+END Modules;
 
 PROCEDURE Walk(module,sought: ADDRESS; offer: Offer): BOOLEAN;
 	PROCEDURE Visit(CONST name: ARRAY OF CHAR): BOOLEAN;
 	BEGIN IF sought # 0 THEN RETURN ~Args.Matches(sought,name) END; RETURN offer(name) END Visit;
 BEGIN
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Args.Matches(module,"Compiler") THEN RETURN Visit(Compile) END;
+	#END
 	IF Args.Matches(module,"KernelCopy") THEN RETURN Visit(Copy)
 	ELSIF Args.Matches(module,"KernelObjects") THEN RETURN Visit(Check) & Visit(Inspect) & Visit(Relocate) & Visit(Run)
 	ELSIF Args.Matches(module,"KernelWC") THEN RETURN Visit(WC)

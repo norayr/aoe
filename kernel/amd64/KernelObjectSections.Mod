@@ -6,6 +6,11 @@ IMPORT H := KernelObjectHeaders, I := KernelRawImages;
 (* Streaming inspection of byte-addressed FoxOFB v8 sections. A visitor may
    see a prefix before a later error; never use these events to execute code. *)
 CONST Section* = 0; Alias* = 1; Reference* = 2; CodeAlias* = 3; (* points inside ordinary code *)
+	#IF KERNEL_WIDE_SHELL THEN
+	LoaderABI = "linux-amd64-v2";
+	#ELSE
+	LoaderABI = "linux-amd64-v1";
+	#END
 (* Nonnegative visitor results identify the symbol; -1 stops the read. *)
 TYPE Visit* = PROCEDURE {DELEGATE}(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fingerprint: SIGNED64): SIGNED32;
 
@@ -15,7 +20,7 @@ PROCEDURE CheckMarker*(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; VA
 BEGIN
 	IF (kind = Section) & H.SegmentIs(h,name[1],"@KernelABI") THEN
 		IF tagged OR (h.offers.count # 1) OR (name[0] # h.offers.entry[0][0]) OR (h.offers.entry[0][1] # -1) OR
-			~H.SegmentIs(h,name[2],"linux-amd64-v1") OR (name[3] # -1) THEN RETURN FALSE END;
+			~H.SegmentIs(h,name[2],LoaderABI) OR (name[3] # -1) THEN RETURN FALSE END;
 		tagged := TRUE
 	END;
 	RETURN TRUE

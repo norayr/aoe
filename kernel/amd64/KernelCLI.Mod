@@ -2,7 +2,11 @@ MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Cmd := KernelCommandLine, Shell := KernelShellSession, KernelObjectPaths,
-	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls;
+	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls
+	#IF KERNEL_WIDE_SHELL THEN
+	, KernelCompileCommand
+	#END
+	;
 
 PROCEDURE Dispatch(CONST stage: Cmd.Stage): SIGNED64;
 VAR name: ADDRESS; operands: Args.List;
@@ -25,9 +29,15 @@ BEGIN
 			(KernelIO.WriteLine(1, "       prompt/batch: append & to run in background; wait joins all jobs") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Shell.Source script.Tool   (runs a script)") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli --config=file.Tool [command [operands]]") # 0) OR
-			(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
+		(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
+		#IF KERNEL_WIDE_SHELL THEN
+		IF KernelIO.WriteLine(1, "       kernelcli Compiler.Compile [Fox options] source.Mod ...") # 0 THEN RETURN 1 END;
+		#END
 		RETURN 0
 	END;
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Args.Matches(name,B.Compile) THEN RETURN KernelCompileCommand.Run(operands) END;
+	#END
 	IF Args.Matches(name, "--modules") THEN
 		IF operands.count # 0 THEN KernelIO.ErrorLine("kernelcli: --modules takes no operands"); RETURN 2 END;
 		RETURN KernelCommandList.Modules()
@@ -78,6 +88,12 @@ BEGIN
 	RETURN Shell.Finish(session,result)
 END Main;
 
+#IF KERNEL_WIDE_SHELL THEN
+(* KernelArguments captures the initial stack in the opening. The compiler
+   and its factories must finish their module bodies before dispatch. *)
+BEGIN Sys.ExitThread(Main())
+#ELSE
 PROCEDURE {OPENING} Start;
 BEGIN {UNCOOPERATIVE, UNCHECKED} Sys.ExitThread(Main()) END Start;
+#END
 END KernelCLI.

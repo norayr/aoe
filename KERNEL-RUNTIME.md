@@ -2,8 +2,9 @@
 
 The goal is a Linux amd64 aoe executable that runs without a C library or ELF
 interpreter, while retaining the current libc/pthread implementation as a legacy
-build. The freestanding shell, compiler, and linker run as separate executables;
-the shipped `aoe` is still hosted. Linux remains the host kernel for this target;
+build. The wide freestanding shell includes the compiler; standalone compiler
+and linker entry points are also available. The shipped `aoe` is still hosted.
+Linux remains the host kernel for this target;
 a hardware-native runtime and device drivers are separate future work.
 
 ## Hosted runner dependencies
@@ -299,8 +300,8 @@ Fox's syntax tree needs more than the three type-tag slots in the original
 simple-metadata ABI. The rebuilt hosted compiler's `KernelAMD64Wide` profile
 uses sixteen slots and marks each object `linux-amd64-v2`. This moves virtual
 method slots, so do not mix the profiles in one image. `kernelld` accepts a
-uniform v1 or v2 build; the current dynamic command loader still accepts v1
-only. In a separate fresh target tree, run `build.Tool`, `streams.Tool`,
+uniform v1 or v2 build. The dynamic command loader accepts only the ABI its
+shell was built for. In a separate fresh target tree, run `build.Tool`, `streams.Tool`,
 `linker.Tool`, `files.Tool`, `ld.Tool`, and `fox.Tool` with `-p=KernelAMD64`
 replaced by `-p=KernelAMD64Wide`, then append `parser.Tool` in the same hosted
 compiler session. Keep `.Obj` and `.Sym` files in that tree's `obj/amd64/`.
@@ -341,11 +342,16 @@ previous generation's executable paths:
 sh /path/to/aoe/kernel/amd64/selfhost.sh /path/to/kernelcc /path/to/kernelld
 ```
 
-The script uses the kernel compile lines of the same recipes. It links a new
-`kernelld` and uses it to link the new `kernelcc`. The test suite checks hosted
-object and symbol parity on a fixture and compares two clean native generations
-byte for byte. The compiler is not yet a command of the freestanding shell, and
-the shipped `aoe` has not switched over.
+The script uses the kernel compile lines of the same recipes, then builds
+`cli.Tool`'s modules with `KernelAMD64Wide` and the `KERNEL_WIDE_SHELL` define.
+It links a new `kernelld` and uses it to link `kernelcc` and `kernelcli`.
+The wide shell exposes `Compiler.Compile` in scripts, at the prompt, and on
+argv. Its loader accepts v2 objects and rejects v1 before initialization. It
+binds the resident allocator for ordinary `NEW` of objects; this does not add
+dynamic worker activation or monitor hooks. The test suite checks hosted
+object and symbol parity on a fixture, compares two
+clean native generations byte for byte, and compiles and runs a v2 module from
+one shell script. The shipped `aoe` has not switched over.
 
 ## Running an active-object CLI filter
 
@@ -396,7 +402,9 @@ printf 'hello aoe\n' | ./kernelwc    # 1 2 10
 
 ## Running commands from one executable
 
-From `kernel/amd64`, run `../../aoe < build.Tool` and `../../aoe < cli.Tool`.
+From `kernel/amd64`, run `../../aoe < build.Tool` and `../../aoe < cli.Tool`
+for the original v1 shell. For the v2 shell with the native compiler, use the
+separate clean tree and rebuild script described above.
 `kernelcli` links its command procedures into one static executable. Each
 invocation selects one by its exact module and procedure name, passes the
 remaining argv entries as operands, and returns the command's exit status.
@@ -556,6 +564,7 @@ definitions and incompatible references fail. The per-invocation table has
 The `KernelAMD64` compiler profile selects Fox's AMD 64-bit backend, simple
 metadata and the kernel object/monitor convention. It adds an empty const
 section named `Module.@KernelABI.linux-amd64-v1` to the existing v8 format.
+`KernelAMD64Wide` emits `Module.@KernelABI.linux-amd64-v2` instead.
 The `--kernel-abi` check requires exactly one matching section in **each**
 single-module input. Untagged objects remain available for plain symbol
 inspection. The marker declares the compiler's target contract; it is not a

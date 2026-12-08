@@ -1516,10 +1516,59 @@ MODULE
         bootstrap=$next
     done
     first="$tmp/wide/native1/amd64"
-    for file in kernelcc kernelld; do
+    for file in kernelcc kernelld kernelcli; do
         cmp "$first/$file" "$bootstrap/$file" || fail "native generations differ: $file"
     done
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
+    (
+        cli="$bootstrap/kernelcli"
+        mkdir -p "$tmp/wide-project/obj/amd64"
+        cd "$tmp/wide-project"
+        run env LC_ALL=C readelf -lWd "$cli"
+        if grep -Eq 'INTERP|DYNAMIC|NEEDED' "$tmp/output"; then fail 'wide kernelcli needs dynamic loading'; fi
+        cp "$bootstrap/obj/amd64/KernelIO.Sym" "$bootstrap/obj/amd64/LinuxAMD64Syscalls.Sym" obj/amd64/
+        cp "$distribution/tests/kernel/DeepTypes.Mod" 'deep source.Mod'
+        cat > 'wide command.Mod' <<'MODULE'
+MODULE WideCommand;
+IMPORT DeepTypes, KernelIO;
+PROCEDURE Run*;
+VAR base: DeepTypes.Base; status: SIGNED64;
+BEGIN
+    base := DeepTypes.Make();
+    IF (base IS DeepTypes.Leaf) & (base.Value() = 42) THEN
+        status := KernelIO.WriteLine(1,'wide command OK')
+    END
+END Run;
+VAR status: SIGNED64;
+BEGIN status := KernelIO.WriteLine(1,'wide command initialized') END WideCommand.
+MODULE
+        cat > build-and-run.Tool <<'TOOL'
+Compiler.Compile "deep source.Mod" "wide command.Mod" > "compile log"
+WideCommand
+WideCommand.Run
+TOOL
+        run env PATH= "$cli" Shell.Source build-and-run.Tool
+        printf 'WideCommand.Run\nwide command initialized\nwide command OK\n' > expected
+        cmp expected "$tmp/output" || fail 'wide shell did not compile, list and run the command in one script'
+        grep -Fq 'WideCommand done.' 'compile log' || fail 'wide shell did not redirect compiler output'
+        run "$cli" Compiler
+        contains 'Compiler.Compile'
+        reject "$tmp/static/kernel/amd64/kernelcli" WideCommand.Run
+        contains 'incompatible kernel ABI marker'
+        if grep -Fq 'wide command initialized' "$tmp/output"; then fail 'v1 shell initialized a v2 module'; fi
+        cat > NarrowCommand.Mod <<'MODULE'
+MODULE NarrowCommand;
+IMPORT KernelIO;
+PROCEDURE Run*;
+END Run;
+VAR status: SIGNED64;
+BEGIN status := KernelIO.WriteLine(1,'narrow command initialized') END NarrowCommand.
+MODULE
+        run "$cli" Compiler.Compile -p=KernelAMD64 NarrowCommand.Mod
+        reject "$cli" NarrowCommand.Run
+        contains 'incompatible kernel ABI marker'
+        if grep -Fq 'narrow command initialized' "$tmp/output"; then fail 'v2 shell initialized a v1 module'; fi
+    )
     cp "$tmp/static/kernel/amd64/obj/amd64/KernelArguments.Obj" obj/amd64/KernelArguments.Obj
     reject ./kernelld mixed KernelArguments KernelInstances Builtins FoxParserProbe
     contains 'mixed kernel ABI markers'
@@ -1528,6 +1577,7 @@ MODULE
 echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox parsing'
 echo 'PASS: native Fox semantic checking, textual symbol export and import, and type errors'
 echo 'PASS: freestanding Fox AMD64 output matches hosted output; two clean native generations match'
+echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
