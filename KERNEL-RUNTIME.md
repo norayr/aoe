@@ -726,7 +726,7 @@ After checking built-ins, `kernelcli Module.Procedure` looks in the current
 project's **trusted** `obj/amd64/Module.Obj` and discovers imports beside it.
 The object must offer `Module`. Both name components must be simple ASCII
 identifiers of at most 127 bytes. Before initializing modules, the loader
-checks the Fox fingerprint for one of two exported procedure signatures:
+checks the Fox fingerprint for a supported exported procedure signature:
 
 - `PROCEDURE Run*(CONST args: KernelArguments.List): SIGNED32` receives every
   following word as an operand, including `--`, and returns an exit status.
@@ -736,14 +736,22 @@ checks the Fox fingerprint for one of two exported procedure signatures:
   when the index is out of range. An empty operand has a nonzero address.
   Commands written against polpo's argument API can instead import the
   loadable `POLPO.Texts` subset (`Reader`, `OpenArgs`, `Arg`), built by
-  `cli.Tool` and imported as `Texts IN POLPO`.
-  See [Polpo source compatibility](POLPO-COMPATIBILITY.md#command-arguments).
+   `cli.Tool` and imported as `Texts IN POLPO`.
+   See [Polpo source compatibility](POLPO-COMPATIBILITY.md#command-arguments).
+- In the wide shell, `PROCEDURE Run*(context: Commands.Context)` also works.
+  Compile against the wide installation's `Commands.Sym`. The loader provides
+  a seekable argument stream and the stage's stdin, stdout, and stderr, flushes
+  output on return, and propagates command failure. `Commands.NoMatch` returns
+  status 1 without a generic error message. The argument stream quotes spaces
+  and empty words; operands which the A2 stream grammar cannot represent are
+  rejected. The resident `Commands` and `Streams` supply the context and its
+  stream methods, not the hosted activation API or arbitrary direct exports.
 
-Both forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`
+These forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`
 returns zero during module initialization. The loader binds the
 decoded operands just for the synchronous command call and restores the
-previous view before unloading. The caller must not modify or retain the
-borrowed strings. For example, compile `../../examples/commands/PlainEcho.Mod`
+previous view before unloading. Commands must not retain the context or
+modify or retain the borrowed strings. For example, compile `../../examples/commands/PlainEcho.Mod`
 after `Echo.Mod` and run `./kernelcli PlainEcho.Run 'two words' '' last`.
 
 A bare module name lists the commands declared by that object:

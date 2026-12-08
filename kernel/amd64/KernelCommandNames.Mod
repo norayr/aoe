@@ -4,7 +4,7 @@ MODULE KernelCommandNames;
 IMPORT SYSTEM;
 
 CONST Directory* = "obj/amd64/";
-	NoEntry* = 0; Typed* = 1; Plain* = 2; Status* = 3;
+	NoEntry* = 0; Typed* = 1; Plain* = 2; Status* = 3; Context* = 4;
 TYPE Identifier* = ARRAY 128 OF CHAR;
 	Target* = RECORD
 		module*, proc*: Identifier; path*: ARRAY 144 OF CHAR;
@@ -21,13 +21,28 @@ PROCEDURE Text(fp: SIGNED64; CONST text: ARRAY OF CHAR): SIGNED64;
 VAR i: SIGNED32;
 BEGIN i := 0; WHILE text[i] # 0X DO fp := Mix(fp,ORD(text[i])); INC(i) END; RETURN fp END Text;
 
+(* VisitPointerType over Commands.Context and its anonymous base record.
+   VisitRecordType includes the existing constructor's qualified name. *)
+PROCEDURE ContextType(): SIGNED64;
+CONST Composite = 15; RecordType = 6; Method = 13; PointerType = 13; BasicType = 1;
+VAR record,pointer: SIGNED64;
+BEGIN
+	record := Mix(Composite,RecordType);
+	record := Mix(Mix(Text(record,"Commands"),0),0);
+	record := Mix(Text(Mix(record,Method),"Commands.Context.Init"),0);
+	pointer := Mix(PointerType,BasicType);
+	pointer := Mix(Text(pointer,"Commands"),0); pointer := Mix(Text(pointer,"Context"),0);
+	RETURN Mix(pointer,record)
+END ContextType;
+
 PROCEDURE Fingerprint(CONST module, proc: Identifier; signature: SIGNED32): SIGNED64;
 CONST ExportedProcedure = 7; Public = 1; Signed32Type = 6; NoResult = 12; ConstParameter = 3;
-	Composite = 15; RecordType = 6;
+	Composite = 15; RecordType = 6; ValueParameter = 1;
 VAR fp, list: SIGNED64;
 BEGIN
 	fp := Mix(Text(ExportedProcedure,module),ORD('.')); fp := Mix(Text(fp,proc),0); fp := Mix(fp,Public);
 	IF signature = Plain THEN RETURN Mix(fp,NoResult) END;
+	IF signature = Context THEN RETURN Mix(Mix(Mix(fp,NoResult),ValueParameter),ContextType()) END;
 	fp := Mix(fp,Signed32Type);
 	IF signature = Status THEN RETURN fp END;
 	list := Mix(Composite,RecordType);
@@ -35,11 +50,12 @@ BEGIN
 	RETURN Mix(Mix(fp,ConstParameter),list)
 END Fingerprint;
 
-PROCEDURE Match*(CONST target: Target; fingerprint: SIGNED64): SIGNED32;
+PROCEDURE Match*(CONST target: Target; fingerprint: SIGNED64; contextCommands: BOOLEAN): SIGNED32;
 BEGIN
 	IF target.signature = NoEntry THEN RETURN NoEntry END;
 	IF fingerprint = target.fingerprint THEN RETURN target.signature END;
 	IF target.named & (fingerprint = target.plainFingerprint) THEN RETURN Plain END;
+	IF target.named & contextCommands & (fingerprint = Fingerprint(target.module,target.proc,Context)) THEN RETURN Context END;
 	RETURN NoEntry
 END Match;
 

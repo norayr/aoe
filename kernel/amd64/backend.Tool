@@ -17,3 +17,4 @@ Compiler.Compile -p=KernelAMD64Wide --define=UNIX,AMD64,KERNEL_FOX ../../source/
 Compiler.Compile -p=KernelAMD64Wide KernelCompileCommand.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelCC.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelLinkCommand.Mod
+Compiler.Compile -p=KernelAMD64Wide KernelContextCall.Mod

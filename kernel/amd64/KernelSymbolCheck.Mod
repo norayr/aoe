@@ -68,7 +68,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			END;
 			IF (runImage # NIL) & (kind = S.CodeAlias) & H.SegmentIs(h,name[0],target.module) &
 				H.SegmentIs(h,name[1],target.proc) & (name[2] = -1) & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
-				entryKind := Names.Match(target,fp);
+				entryKind := Names.Match(target,fp,S.ContextCommands);
 				IF entryKind # Names.NoEntry THEN pluginSlot := slot; signature := entryKind END
 			END;
 			IF kind = S.Reference THEN
@@ -156,7 +156,10 @@ BEGIN
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF invoke THEN
 		IF table.pluginSlot < 0 THEN
-			IF target.module[0] # 0X THEN KernelIO.ErrorLine("expected exported command without parameters or with (CONST args: KernelArguments.List): SIGNED32")
+			IF target.module[0] # 0X THEN
+				IF S.ContextCommands THEN KernelIO.ErrorLine("expected an exported command: no parameters, Commands.Context, or KernelArguments.List")
+				ELSE KernelIO.ErrorLine("expected exported command without parameters or with (CONST args: KernelArguments.List): SIGNED32")
+				END
 			ELSIF table.command THEN KernelIO.ErrorLine("expected exported KernelPlugin.Command(CONST args: KernelArguments.List): SIGNED32")
 			ELSE KernelIO.ErrorLine("expected exported KernelPlugin.Run(): SIGNED32") END;
 			RETURN 1

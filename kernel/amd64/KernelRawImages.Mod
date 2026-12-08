@@ -1,7 +1,11 @@
 MODULE KernelRawImages;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, Roots := KernelImageRoots, KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, Roots := KernelImageRoots, KernelIO, Sys := LinuxAMD64Syscalls
+	#IF KERNEL_WIDE_SHELL THEN
+	, Commands, KernelContextCall
+	#END
+	;
 
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
@@ -105,8 +109,17 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		VAR i, kind, pos, codeEnd, constEnd, entry: SIGNED32; base: SIGNED64;
 			call: Run; dispatch: Command; address: ADDRESS; init: Init; ok: BOOLEAN; body, stub: SIGNED32;
 			previous: Args.List; roots: Roots.Range;
+			#IF KERNEL_WIDE_SHELL THEN
+			context: Commands.Context;
+			#END
 		BEGIN
+			#IF KERNEL_WIDE_SHELL THEN
+			IF signature = Names.Context THEN
+				context := KernelContextCall.Open(operands); IF context = NIL THEN RETURN FALSE END
+			ELSIF (signature # Names.Typed) & (signature # Names.Plain) & (signature # Names.Status) THEN RETURN FALSE END;
+			#ELSE
 			IF (signature # Names.Typed) & (signature # Names.Plain) & (signature # Names.Status) THEN RETURN FALSE END;
+			#END
 			entry := location[slot].section;
 			IF (blocks[entry].kind # 4) OR (location[slot].offset >= blocks[entry].size) THEN RETURN FALSE END;
 			(* A static @BodyStub is a fall-through fragment, not a procedure.
@@ -153,6 +166,9 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 					IF signature # Names.Status THEN previous := operands; Args.Swap(previous) END;
 					IF signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
 					ELSIF signature = Names.Plain THEN init := SYSTEM.VAL(Init,address); init(); status := 0
+					#IF KERNEL_WIDE_SHELL THEN
+					ELSIF signature = Names.Context THEN status := KernelContextCall.Invoke(address,context)
+					#END
 					ELSE call := SYSTEM.VAL(Run,address); status := call() END;
 					IF signature # Names.Status THEN Args.Swap(previous) END;
 					IF (pos > constEnd) & ~Roots.Remove(roots) THEN HALT(106) END

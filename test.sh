@@ -1528,6 +1528,33 @@ MODULE
     done
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
     (
+        cli="$bootstrap/kernelcli"
+        mkdir -p "$tmp/context-project/obj/amd64" "$tmp/context-obj-only/obj/amd64"
+        cd "$tmp/context-project"
+        cp "$bootstrap"/obj/amd64/*.Sym obj/amd64/
+        run "$cli" Compiler.Compile "$distribution/tests/kernel/ContextCommand.Mod"
+        cp obj/amd64/ContextCommand.Obj "$tmp/context-obj-only/obj/amd64/"
+        cd "$tmp/context-obj-only"
+        run "$cli" ContextCommand
+        printf 'ContextCommand.Error\nContextCommand.Filter\nContextCommand.NoMatch\n' > expected
+        sort "$tmp/output" > actual
+        cmp expected actual || fail 'wrong Commands.Context discovery results'
+        printf 'input\000with NUL\n' > input
+        run "$cli" ContextCommand.Filter 'two words' '' 'x|y' < input
+        { printf '[two words][][x|y]\n'; cat input; } > expected
+        cmp expected "$tmp/output" || fail 'Commands.Context lost an argument or input byte'
+        printf 'Shell.Copy < input | ContextCommand.Filter "two words" "" "x|y" | Shell.Copy > forwarded\n' > streams.Tool
+        run "$cli" Shell.Source streams.Tool
+        cmp expected forwarded || fail 'Commands.Context did not use redirected pipeline streams'
+        reject "$cli" ContextCommand.Wrong
+        contains 'expected an exported command'
+        reject "$cli" ContextCommand.NoMatch
+        [ ! -s "$tmp/output" ] || fail 'Commands.NoMatch printed an error'
+        reject "$cli" ContextCommand.Error
+        contains 'context error'
+        contains 'Command not successful'
+    )
+    (
         install="$tmp/relocated native tools"
         project="$tmp/relocated project"
         mkdir -p "$install/bin/amd64" "$install/obj/amd64" "$project"
@@ -1644,6 +1671,7 @@ echo 'PASS: native Fox semantic checking, textual symbol export and import, and 
 echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell alone rebuilds the native tools byte for byte'
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
+echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary

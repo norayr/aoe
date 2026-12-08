@@ -7,9 +7,9 @@ IMPORT H := KernelObjectHeaders, I := KernelRawImages;
    see a prefix before a later error; never use these events to execute code. *)
 CONST Section* = 0; Alias* = 1; Reference* = 2; CodeAlias* = 3; (* points inside ordinary code *)
 	#IF KERNEL_WIDE_SHELL THEN
-	LoaderABI = "linux-amd64-v2";
+	LoaderABI = "linux-amd64-v2"; ContextCommands* = TRUE;
 	#ELSE
-	LoaderABI = "linux-amd64-v1";
+	LoaderABI = "linux-amd64-v1"; ContextCommands* = FALSE;
 	#END
 (* Nonnegative visitor results identify the symbol; -1 stops the read. *)
 TYPE Visit* = PROCEDURE {DELEGATE}(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fingerprint: SIGNED64): SIGNED32;

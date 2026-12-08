@@ -36,7 +36,8 @@ TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED6
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
 	#IF KERNEL_WIDE_SHELL THEN
-	IF H.SegmentIs(h,module,"KernelInstances") THEN RETURN TRUE END;
+	IF H.SegmentIs(h,module,"KernelInstances") OR H.SegmentIs(h,module,"Commands") OR
+		H.SegmentIs(h,module,"Streams") THEN RETURN TRUE END;
 	#END
 	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
 		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps") OR H.SegmentIs(h,module,"KernelCollector")
