@@ -37,16 +37,22 @@ BEGIN M.WaitUntil(Of(self).monitor, predicate, frame) END WaitUntil;
 
 (* Called once by NEW, after initialization. The body takes self as its
    sole argument, just as for a direct call using the Oberon convention. *)
+PROCEDURE Start*(body: T.Body; self: ADDRESS): SIGNED64;
+BEGIN RETURN T.Start(Of(self).thread, StackBytes, body, self) END Start;
+
 PROCEDURE Activate*(body: T.Body; self: ADDRESS);
 BEGIN
-	IF T.Start(Of(self).thread, StackBytes, body, self) # 0 THEN HALT(102) END
+	IF Start(body,self) # 0 THEN HALT(102) END
 END Activate;
 
 (* Single owner, after NEW returns, outside any monitor needed by the body. *)
-PROCEDURE Join*(obj: OBJECT): SIGNED64;
+PROCEDURE JoinAddress*(self: ADDRESS): SIGNED64;
 BEGIN
-	IF obj = NIL THEN RETURN -22 END;
-	RETURN T.Join(Of(SYSTEM.VAL(ADDRESS,obj)).thread)
-END Join;
+	IF self = 0 THEN RETURN -22 END;
+	RETURN T.Join(Of(self).thread)
+END JoinAddress;
+
+PROCEDURE Join*(obj: OBJECT): SIGNED64;
+BEGIN RETURN JoinAddress(SYSTEM.VAL(ADDRESS,obj)) END Join;
 
 END KernelInstances.

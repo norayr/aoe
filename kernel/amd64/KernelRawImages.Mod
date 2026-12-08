@@ -3,7 +3,7 @@ MODULE KernelRawImages;
 
 IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, Roots := KernelImageRoots, KernelIO, Sys := LinuxAMD64Syscalls
 	#IF KERNEL_WIDE_SHELL THEN
-	, Commands, KernelContextCall
+	, Commands, KernelContextCall, KernelLoadedWorkers
 	#END
 	;
 
@@ -157,6 +157,9 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 				ok := ok & (Sys.Call3(10,base,codeEnd,5) = 0); (* code is RX before invocation *)
 				IF ok & (pos > constEnd) THEN ok := Roots.Add(roots,base+constEnd,base+pos) END;
 				IF ok THEN
+					#IF KERNEL_WIDE_SHELL THEN
+					KernelLoadedWorkers.Open(base,base+codeEnd);
+					#END
 					FOR i := 0 TO modules-1 DO
 						IF plan[i].body >= 0 THEN
 							init := SYSTEM.VAL(Init,base+blocks[location[plan[i].body].section].target); init()
@@ -167,9 +170,13 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 					IF signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,address); status := dispatch(operands)
 					ELSIF signature = Names.Plain THEN init := SYSTEM.VAL(Init,address); init(); status := 0
 					#IF KERNEL_WIDE_SHELL THEN
-					ELSIF signature = Names.Context THEN status := KernelContextCall.Invoke(address,context)
+					ELSIF signature = Names.Context THEN KernelContextCall.Invoke(address,context)
 					#END
 					ELSE call := SYSTEM.VAL(Run,address); status := call() END;
+					#IF KERNEL_WIDE_SHELL THEN
+					KernelLoadedWorkers.Drain;
+					IF signature = Names.Context THEN status := KernelContextCall.Finish(context) END;
+					#END
 					IF signature # Names.Status THEN Args.Swap(previous) END;
 					IF (pos > constEnd) & ~Roots.Remove(roots) THEN HALT(106) END
 				END

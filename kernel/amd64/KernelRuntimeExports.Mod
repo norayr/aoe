@@ -3,7 +3,7 @@ MODULE KernelRuntimeExports;
 
 IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelCollector, KernelIO
 	#IF KERNEL_WIDE_SHELL THEN
-	, KernelInstances
+	, KernelInstances, KernelLoadedWorkers, KernelMonitors, KernelThreads
 	#END
 	;
 
@@ -19,6 +19,8 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	EnableCollectorFP = 0B232954A189BA197H; CollectFP = 018509D442350834AH;
 	#IF KERNEL_WIDE_SHELL THEN
 	NewObjectFP = 02162737F382220BBH;
+	ActivateFP = 09AE914D2461B8343H; EnterFP = 056F8B1CEA553A205H;
+	LeaveFP = 0DDD2FD76A553A201H; WaitUntilFP = 0D3738B252560B0FCH;
 	#END
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
@@ -50,16 +52,31 @@ VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	gc: CollectorOp; copyRecord: RecordCopy; copyArray: ArrayCopy;
 	#IF KERNEL_WIDE_SHELL THEN
 	newObject: PROCEDURE(VAR obj: ADDRESS; tag: ADDRESS);
+	activate: PROCEDURE(body: KernelThreads.Body; self: ADDRESS);
+	monitor: PROCEDURE(self: ADDRESS);
+	waitUntil: PROCEDURE(self: ADDRESS; predicate: KernelMonitors.Predicate; frame: ADDRESS);
 	#END
 BEGIN
 	implicit := FALSE;
 	IF (name[1] < 0) OR (name[2] # -1) THEN RETURN 0 END;
 	#IF KERNEL_WIDE_SHELL THEN
-	IF H.SegmentIs(h,name[0],"KernelInstances") & H.SegmentIs(h,name[1],"NewObject") THEN
-		(* Fox's simple-metadata NEW emits a name-only fixup when
-		   KernelInstances is not a source import. No worker is started. *)
-		newObject := KernelInstances.NewObject; fingerprint := NewObjectFP; implicit := TRUE;
-		RETURN SYSTEM.VAL(ADDRESS,newObject)
+	IF H.SegmentIs(h,name[0],"KernelInstances") THEN
+		(* These compiler-generated calls can be name-only fixups when
+		   KernelInstances is not a source import. Do not bind Join: the
+		   loader, not the plugin, owns the worker descriptors. *)
+		implicit := TRUE;
+		IF H.SegmentIs(h,name[1],"NewObject") THEN
+			newObject := KernelInstances.NewObject; fingerprint := NewObjectFP; RETURN SYSTEM.VAL(ADDRESS,newObject)
+		ELSIF H.SegmentIs(h,name[1],"Activate") THEN
+			activate := KernelLoadedWorkers.Activate; fingerprint := ActivateFP; RETURN SYSTEM.VAL(ADDRESS,activate)
+		ELSIF H.SegmentIs(h,name[1],"Enter") THEN
+			monitor := KernelInstances.Enter; fingerprint := EnterFP; RETURN SYSTEM.VAL(ADDRESS,monitor)
+		ELSIF H.SegmentIs(h,name[1],"Leave") THEN
+			monitor := KernelInstances.Leave; fingerprint := LeaveFP; RETURN SYSTEM.VAL(ADDRESS,monitor)
+		ELSIF H.SegmentIs(h,name[1],"WaitUntil") THEN
+			waitUntil := KernelInstances.WaitUntil; fingerprint := WaitUntilFP; RETURN SYSTEM.VAL(ADDRESS,waitUntil)
+		END;
+		RETURN 0
 	END;
 	#END
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN

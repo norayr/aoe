@@ -1,13 +1,13 @@
 MODULE KernelArguments;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM;
+IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 
 VAR count-: SIGNED64; argv: ADDRESS;
 
 TYPE List* = RECORD count-: SIGNED64; items: ADDRESS END;
 
-VAR current: List;
+VAR current: List; operandOwner: SIGNED64;
 
 (* Link this opening before the application entry. Linux places argc at
    the initial rsp, followed by argv pointers. Capture them before any call. *)
@@ -81,15 +81,18 @@ BEGIN
 	SYSTEM.GET(args.items + index*SIZEOF(ADDRESS), text); RETURN text
 END Item;
 
-(* The current command's operands, not the process argv. Zero means no
-   operand at this index; an empty word has a nonzero, borrowed address. *)
+(* Only the dispatch thread sees the current command's borrowed operands.
+   An initializer's worker may overlap a swap; it must not read the List. *)
 PROCEDURE CurrentItem*(index: SIGNED64): ADDRESS;
-BEGIN RETURN Item(current,index) END CurrentItem;
+BEGIN
+	IF Sys.Call0(186) # operandOwner THEN RETURN 0 END; (* gettid *)
+	RETURN Item(current,index)
+END CurrentItem;
 
 (* Loader-only binding for a synchronous call. Not a resident export. *)
 PROCEDURE Swap*(VAR args: List);
 VAR previous: List;
-BEGIN previous := current; current := args; args := previous END Swap;
+BEGIN operandOwner := Sys.Call0(186); previous := current; current := args; args := previous END Swap;
 
 PROCEDURE Matches*(text: ADDRESS; CONST literal: ARRAY OF CHAR): BOOLEAN;
 VAR i: SIGNED64; ch: CHAR;

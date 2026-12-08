@@ -149,9 +149,9 @@ original stack pointer captured ahead of the application's opening procedure.
 `KernelStaticRoots.Writable` reads the Linux auxiliary vector to locate the
 static ELF's writable segment. Neither needs libc or `/proc`. The dynamic
 loader publishes an image's writable range in `KernelImageRoots` before the
-first initializer and removes it before unmapping. The command must still
-join its workers before returning. `Visit` keeps the listed ranges mapped
-while visiting, but does not stop writes to them.
+first initializer and removes it before unmapping. The wide loader joins
+scoped active-object workers before removing that range. `Visit` keeps the
+listed ranges mapped while visiting, but does not stop writes to them.
 
 Standalone programs linked with `KernelArguments` as their first opening,
 and commands loaded by `kernelcli`, can opt in with `KernelCollector.Enable()`
@@ -369,8 +369,8 @@ shell, whose `Compiler.Compile` and `Linker.Link` commands build all outputs.
 No external compiler or linker runs in that mode.
 The wide shell exposes `Compiler.Compile` in scripts, at the prompt, and on
 argv. Its loader accepts v2 objects and rejects v1 before initialization. It
-binds the resident allocator for ordinary `NEW` of objects; this does not add
-dynamic worker activation or monitor hooks. The test suite checks hosted
+binds the resident allocator, object monitor hooks, and scoped worker activation.
+The test suite checks hosted
 object and symbol parity on a fixture, compares the standalone and shell-only
 native generations byte for byte, and compiles and runs a v2 module from
 one shell script. The shipped `aoe` has not switched over.
@@ -637,13 +637,23 @@ It reserves low virtual addresses for amd64 absolute32 relocations and patches
 for the actual base. Code, constants and mutable data occupy separate pages:
 they become RX, R and RW respectively before the call. The status is returned
 to Linux after unmapping the image. The plugin shares the runner's process and
-must return synchronously with no live threads or references into the image.
+must not leave references into the image or start untracked threads.
 Module `BEGIN` bodies run once per invocation, after their imports, in
 declared import order. The loader checks the complete dependency graph for
 cycles and missing modules first. It calls the relocated `@Body` procedure;
 the static linker's `@BodyStub` fragment stays on read-only pages. Explicit
 lists must include all declared imports except intrinsic `SYSTEM` and resident
 modules. Startup and termination sections are unsupported.
+
+In the wide shell, `NEW` can activate an object defined in the loaded image.
+The loader tracks activations from initializers, commands, and their workers.
+After the command returns it joins every tracked worker, including workers
+created during the join, then flushes the command context and unmaps the image.
+Workers must return normally; an indefinitely waiting worker keeps the
+command from finishing. The loader owns these joins and does not export
+`KernelInstances.Join` to loaded modules. This supports object `EXCLUSIVE`
+and `AWAIT`; module-level monitor hooks and persistent loaded services are
+not exposed. The unchanged `examples/Hello.Mod` runs with this contract.
 
 ### Calling the runner's I/O from a plugin
 
@@ -748,8 +758,8 @@ checks the Fox fingerprint for a supported exported procedure signature:
   stream methods, not the hosted activation API or arbitrary direct exports.
 
 These forms work in `-c` command lines, scripts, and pipelines. `CurrentItem`
-returns zero during module initialization. The loader binds the
-decoded operands just for the synchronous command call and restores the
+returns zero during module initialization and on worker threads. The loader
+binds the decoded operands for the command call and restores the
 previous view before unloading. Commands must not retain the context or
 modify or retain the borrowed strings. For example, compile `../../examples/commands/PlainEcho.Mod`
 after `Echo.Mod` and run `./kernelcli PlainEcho.Run 'two words' '' last`.

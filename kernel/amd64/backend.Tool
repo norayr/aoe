@@ -18,3 +18,4 @@ Compiler.Compile -p=KernelAMD64Wide KernelCompileCommand.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelCC.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelLinkCommand.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelContextCall.Mod
+Compiler.Compile -p=KernelAMD64Wide KernelLoadedWorkers.Mod

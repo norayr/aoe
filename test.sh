@@ -1532,8 +1532,9 @@ MODULE
         mkdir -p "$tmp/context-project/obj/amd64" "$tmp/context-obj-only/obj/amd64"
         cd "$tmp/context-project"
         cp "$bootstrap"/obj/amd64/*.Sym obj/amd64/
-        run "$cli" Compiler.Compile "$distribution/tests/kernel/ContextCommand.Mod"
-        cp obj/amd64/ContextCommand.Obj "$tmp/context-obj-only/obj/amd64/"
+        run "$cli" Compiler.Compile "$distribution/tests/kernel/ContextCommand.Mod" \
+            "$distribution/examples/Hello.Mod" "$distribution/tests/kernel/LoadedActivity.Mod"
+        cp obj/amd64/ContextCommand.Obj obj/amd64/Hello.Obj obj/amd64/LoadedActivity.Obj "$tmp/context-obj-only/obj/amd64/"
         cd "$tmp/context-obj-only"
         run "$cli" ContextCommand
         printf 'ContextCommand.Error\nContextCommand.Filter\nContextCommand.NoMatch\n' > expected
@@ -1552,6 +1553,35 @@ MODULE
         [ ! -s "$tmp/output" ] || fail 'Commands.NoMatch printed an error'
         reject "$cli" ContextCommand.Error
         contains 'context error'
+        contains 'Command not successful'
+        run "$cli" Hello
+        printf 'Hello.Run\n' > expected
+        cmp expected "$tmp/output" || fail 'active command listing ran an initializer or missed Hello.Run'
+        run "$cli" Hello.Run
+        contains 'Hello from an Active Oberon CLI object!'
+        run "$cli" KernelObjects.Inspect --sections < obj/amd64/LoadedActivity.Obj
+        contains 'references 0x9ae914d2461b8343 KernelInstances.Activate'
+        run python3 - "$cli" <<'PY'
+import select
+import subprocess
+import sys
+
+process = subprocess.Popen([sys.argv[1], 'LoadedActivity.Run', 'entry only'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+try:
+    ready, _, _ = select.select([process.stdout], [], [], 10)
+    if not ready or process.stdout.readline() != b'command released worker\n':
+        raise SystemExit('loaded initializer worker was not released')
+    # The command does not join. Its nested worker needs a byte before it can
+    # finish, and leaves output buffered for the invoker to flush after joining.
+    rest, _ = process.communicate(b'Q', timeout=10)
+    if process.returncode != 0 or rest != b'child read Q\n':
+        raise SystemExit(f'worker did not drain before unload: {process.returncode}, {rest!r}')
+finally:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
+PY
+        reject "$cli" LoadedActivity.Run < /dev/null
         contains 'Command not successful'
     )
     (
@@ -1672,6 +1702,7 @@ echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell al
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
 echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
+echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary

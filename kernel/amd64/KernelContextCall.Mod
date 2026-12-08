@@ -58,15 +58,17 @@ BEGIN
 	RETURN context
 END Open;
 
-PROCEDURE Invoke*(at: ADDRESS; context: Commands.Context): SIGNED32;
+PROCEDURE Invoke*(at: ADDRESS; context: Commands.Context);
 VAR command: Command;
+BEGIN command := SYSTEM.VAL(Command,at); command(context) END Invoke;
+
+PROCEDURE Finish*(context: Commands.Context): SIGNED32;
 BEGIN
-	command := SYSTEM.VAL(Command,at); command(context);
 	context.out.Update; context.error.Update;
 	IF (context.out.res # Streams.Ok) OR (context.error.res # Streams.Ok) THEN RETURN 1 END;
 	IF context.result = Commands.Ok THEN RETURN 0 END;
 	IF context.result # Commands.NoMatch THEN IO.ErrorLine('Command not successful') END;
 	RETURN 1
-END Invoke;
+END Finish;
 
 END KernelContextCall.
