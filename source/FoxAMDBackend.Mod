@@ -5,7 +5,11 @@ IMPORT
 	IntermediateCode := FoxIntermediateCode, IntermediateBackend := FoxIntermediateBackend, BinaryCode := FoxBinaryCode,
 	InstructionSet := FoxAMD64InstructionSet, Assembler := FoxAMD64Assembler, SemanticChecker := FoxSemanticChecker, Formats := FoxFormats,
 	Diagnostics, Streams, Options, Strings, ObjectFileFormat := FoxGenericObjectFile, Compiler,
-	Machine, D := Debugging, CodeGenerators := FoxCodeGenerators, ObjectFile;
+	D := Debugging, CodeGenerators := FoxCodeGenerators, ObjectFile
+	#IF ~KERNEL_FOX THEN
+	, Machine
+	#END
+	;
 
 CONST
 
@@ -3757,7 +3761,9 @@ TYPE
 BEGIN
 	traceStackSize := 0;
 	Init;
+	#IF ~KERNEL_FOX THEN
 	usePool := Machine.NumberOfProcessors()>1;
+	#END
 END FoxAMDBackend.
 
 System.FreeDownTo FoxAMDBackend ~

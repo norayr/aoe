@@ -41,6 +41,18 @@ TYPE
 		RETURN frontend;
 	END GetDummy;
 
+	#IF KERNEL_FOX THEN
+	VAR oberonFactory: PROCEDURE (): Frontend;
+
+	PROCEDURE InstallOberon*(factory: PROCEDURE (): Frontend);
+	BEGIN oberonFactory := factory END InstallOberon;
+
+	PROCEDURE GetFrontendByName*(CONST name: ARRAY OF CHAR): Frontend;
+	BEGIN
+		IF ((name = "Oberon") OR (name = "FoxOberonFrontend")) & (oberonFactory # NIL) THEN RETURN oberonFactory() END;
+		RETURN NIL
+	END GetFrontendByName;
+	#ELSE
 	PROCEDURE GetFrontendByName*(CONST name: ARRAY OF CHAR): Frontend;
 	VAR
 		procname: ARRAY 256 OF CHAR;
@@ -70,5 +82,6 @@ TYPE
 	BEGIN
 		ASSERT(b);
 	END Assert;
+	#END
 
 END FoxFrontend.

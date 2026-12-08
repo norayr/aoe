@@ -11,7 +11,11 @@ Implemented by Bernd Moesli, Seminar for Applied Mathematics,
 Swiss Federal Institute of Technology Zürich.
 *)
 
-IMPORT SYSTEM, Machine;
+IMPORT SYSTEM
+#IF ~KERNEL_FOX THEN
+	, Machine
+#END
+	;
 
 (* Bernd Moesli
 	Seminar for Applied Mathematics
@@ -243,7 +247,11 @@ END EpsL;
 PROCEDURE InitHL;
 	VAR i: ADDRESS; dmy: SIGNED16; littleEndian: BOOLEAN;
 BEGIN
+	#IF KERNEL_FOX THEN
+	DefaultFCR := FCR();
+	#ELSE
 	DefaultFCR := Machine.fcr;
+	#END
 
 	dmy := 1; i := ADDRESSOF(dmy);
 	SYSTEM.GET(i, littleEndian);	(* indirection via i avoids warning on SUN cc -O *)

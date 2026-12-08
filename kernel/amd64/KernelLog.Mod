@@ -50,6 +50,23 @@ END Int;
 PROCEDURE Size*(x: SIZE);
 BEGIN Int(x,0) END Size;
 
+(* Negative widths select low digits and zero padding, as in A2 KernelLog. *)
+PROCEDURE Hex*(x: SIGNED64; width: SIGNED32);
+VAR digits: ARRAY 16 OF CHAR; digit,n,limit: SIGNED32; pad: CHAR;
+BEGIN
+	limit := LEN(digits); pad := ' ';
+	IF width < 0 THEN width := -MAX(width,-MAX(SIGNED32)); limit := MIN(width,limit); pad := '0' END;
+	n := 0;
+	REPEAT
+		digit := SIGNED32(x MOD 16);
+		IF digit < 10 THEN digits[n] := CHR(ORD('0')+digit)
+		ELSE digits[n] := CHR(ORD('A')+digit-10) END;
+		x := x DIV 16; INC(n)
+	UNTIL (x = 0) OR (n = limit);
+	WHILE width > n DO Char(pad); DEC(width) END;
+	REPEAT DEC(n); Char(digits[n]) UNTIL n = 0
+END Hex;
+
 (* TRACE emits a group bracketed by these two procedures. Like A2's hosted
    KernelLog, keep each group together without allocating formatting state. *)
 PROCEDURE Enter*;

@@ -130,8 +130,26 @@ TYPE
 
 	END ObjectFileFormat;
 
-	(* Kernel builds select statically linked formats without Modules.GetProcedure. *)
-	#IF ~KERNEL_FOX THEN
+	#IF KERNEL_FOX THEN
+	VAR textualFactory: PROCEDURE (): SymbolFileFormat;
+		genericFactory: PROCEDURE (): ObjectFileFormat;
+
+	(* Register only the formats that are linked into the kernel compiler. *)
+	PROCEDURE InstallFormats*(textual: PROCEDURE (): SymbolFileFormat; generic: PROCEDURE (): ObjectFileFormat);
+	BEGIN textualFactory := textual; genericFactory := generic END InstallFormats;
+
+	PROCEDURE GetSymbolFileFormat*(CONST name: ARRAY OF CHAR): SymbolFileFormat;
+	BEGIN
+		IF ((name = "Textual") OR (name = "FoxTextualSymbolFile")) & (textualFactory # NIL) THEN RETURN textualFactory() END;
+		RETURN NIL
+	END GetSymbolFileFormat;
+
+	PROCEDURE GetObjectFileFormat*(CONST name: ARRAY OF CHAR): ObjectFileFormat;
+	BEGIN
+		IF ((name = "Generic") OR (name = "FoxGenericObjectFile")) & (genericFactory # NIL) THEN RETURN genericFactory() END;
+		RETURN NIL
+	END GetObjectFileFormat;
+	#ELSE
 	PROCEDURE GetSymbolFileFormat*(CONST name: ARRAY OF CHAR): SymbolFileFormat;
 	VAR
 		procname: ARRAY 256 OF CHAR;

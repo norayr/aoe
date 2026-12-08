@@ -1438,16 +1438,13 @@ echo 'PASS: separately compiled active bodies on kernel threads, initialization,
     symbols="$tmp/wide-symbols"
     mkdir -p "$tree" "$tmp/wide/source" "$symbols/obj/amd64"
     cp "$distribution"/kernel/amd64/*.Mod "$tree/"
-    cp "$tmp/static/source/"*.Mod "$tmp/wide/source/"
-    for mod in Options FoxBasic FoxScanner Dates FoxSyntaxTree FoxGlobal FoxParser \
-        FoxFingerprinter FoxPrintout FoxFormats FoxSemanticChecker FoxInterfaceComparison FoxTextualSymbolFile; do
-        cp "$distribution/source/$mod.Mod" "$tmp/wide/source/"
-    done
+    cp "$distribution"/source/*.Mod "$tmp/wide/source/"
     {
         for recipe in build streams linker files ld fox; do
             sed 's/-p=KernelAMD64 /-p=KernelAMD64Wide /g' "$distribution/kernel/amd64/$recipe.Tool"
         done
-        cat "$distribution/kernel/amd64/parser.Tool" "$distribution/kernel/amd64/checker.Tool"
+        cat "$distribution/kernel/amd64/parser.Tool" "$distribution/kernel/amd64/checker.Tool" \
+            "$distribution/kernel/amd64/backend.Tool"
     } > "$tree/wide.Tool"
     cd "$tree"
     run "$rebuilt" < wide.Tool
@@ -1488,6 +1485,41 @@ MODULE
     run ./foxcheckerprobe
     contains 'Fox checker OK'
     [ -s obj/amd64/TEST-Provider.Sym ] || fail 'checker probe did not publish .Sym'
+    run ./kernelld kernelcc KernelArguments KernelInstances Builtins KernelCC
+    run env LC_ALL=C readelf -lWd kernelcc
+    if grep -Eq 'INTERP|DYNAMIC|NEEDED' "$tmp/output"; then fail 'kernelcc needs dynamic loading'; fi
+    (
+        mkdir "$tmp/native-compile" "$tmp/hosted-compile"
+        cd "$tmp/hosted-compile"
+        cp "$distribution/tests/kernel/DeepTypes.Mod" 'deep source.Mod'
+        run "$rebuilt" Compiler.Compile -p=KernelAMD64Wide --frontEnd=Oberon --symbolFile=Textual --objectFile=Generic '"deep source.Mod"'
+        cd "$tmp/native-compile"
+        cp "$distribution/tests/kernel/DeepTypes.Mod" 'deep source.Mod'
+        run "$tree/kernelcc" --frontEnd=Oberon --symbolFile=Textual --objectFile=Generic 'deep source.Mod'
+        contains 'DeepTypes done.'
+        for ext in Obj Sym; do
+            cmp "obj/amd64/DeepTypes.$ext" "$tmp/hosted-compile/obj/amd64/DeepTypes.$ext" || fail "native DeepTypes.$ext differs"
+        done
+        printf 'MODULE DeepTypes; VAR n: SIGNED32; BEGIN n := TRUE END DeepTypes.\n' > Bad.Mod
+        reject "$tree/kernelcc" Bad.Mod
+        contains 'incompatible assignment'
+        for ext in Obj Sym; do
+            cmp "obj/amd64/DeepTypes.$ext" "$tmp/hosted-compile/obj/amd64/DeepTypes.$ext" || fail "failed compile changed DeepTypes.$ext"
+        done
+    )
+    bootstrap=$tree
+    for generation in 1 2; do
+        next="$tmp/wide/native$generation/amd64"
+        mkdir -p "$next"
+        cp "$distribution"/kernel/amd64/*.Mod "$distribution"/kernel/amd64/*.Tool "$next/"
+        (cd "$next" && run sh "$distribution/kernel/amd64/selfhost.sh" "$bootstrap/kernelcc" "$bootstrap/kernelld")
+        bootstrap=$next
+    done
+    first="$tmp/wide/native1/amd64"
+    for file in kernelcc kernelld; do
+        cmp "$first/$file" "$bootstrap/$file" || fail "native generations differ: $file"
+    done
+    diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
     cp "$tmp/static/kernel/amd64/obj/amd64/KernelArguments.Obj" obj/amd64/KernelArguments.Obj
     reject ./kernelld mixed KernelArguments KernelInstances Builtins FoxParserProbe
     contains 'mixed kernel ABI markers'
@@ -1495,6 +1527,7 @@ MODULE
 )
 echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox parsing'
 echo 'PASS: native Fox semantic checking, textual symbol export and import, and type errors'
+echo 'PASS: freestanding Fox AMD64 output matches hosted output; two clean native generations match'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

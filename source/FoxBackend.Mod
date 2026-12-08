@@ -152,6 +152,18 @@ TYPE
 		RETURN backend;
 	END GetDummy;
 
+	#IF KERNEL_FOX THEN
+	VAR amdFactory: PROCEDURE (): Backend;
+
+	PROCEDURE InstallAMD*(factory: PROCEDURE (): Backend);
+	BEGIN amdFactory := factory END InstallAMD;
+
+	PROCEDURE GetBackendByName*(CONST name: ARRAY OF CHAR): Backend;
+	BEGIN
+		IF ((name = "AMD") OR (name = "FoxAMDBackend")) & (amdFactory # NIL) THEN RETURN amdFactory() END;
+		RETURN NIL
+	END GetBackendByName;
+	#ELSE
 	PROCEDURE GetBackendByName*(CONST name: ARRAY OF CHAR): Backend;
 	VAR
 		procname: ARRAY 256 OF CHAR;
@@ -181,5 +193,6 @@ TYPE
 	BEGIN
 		ASSERT(b);
 	END Assert;
+	#END
 
 END FoxBackend.

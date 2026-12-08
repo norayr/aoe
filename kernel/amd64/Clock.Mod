@@ -5,7 +5,7 @@ MODULE Clock;
 
 IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 
-CONST ClockGettime = 228; Realtime = 0;
+CONST ClockGettime = 228; Realtime = 0; Monotonic = 1;
 	SecondsPerDay = 86400; DaysPerCycle = 146097;
 	FirstSecond = -2208988800; LastSecond = 253402300799;
 	Epoch2000 = 10957; (* days from 1970-01-01 to 2000-01-01 *)
@@ -56,5 +56,12 @@ BEGIN
 	result := Sys.Call3(ClockGettime,Realtime,ADDRESS OF now,0);
 	IF (result # 0) OR ~FromUnix(now.sec,time,date) THEN HALT(112) END
 END Get;
+
+PROCEDURE MonotonicMillis*(): SIGNED64;
+VAR now: Timespec;
+BEGIN
+	IF Sys.Call3(ClockGettime,Monotonic,ADDRESS OF now,0) # 0 THEN HALT(112) END;
+	RETURN now.sec*1000 + now.nsec DIV 1000000
+END MonotonicMillis;
 
 END Clock.

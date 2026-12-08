@@ -4,8 +4,14 @@ MODULE Compiler;   (**  AUTHOR "fof & fn"; PURPOSE "Oberon Compiler Command Inte
 IMPORT
 	Basic := FoxBasic, Scanner := FoxScanner, Parser := FoxParser,
 	SemanticChecker := FoxSemanticChecker, SyntaxTree := FoxSyntaxTree, Formats := FoxFormats,
-	Streams, Commands,Diagnostics, Options, Kernel, Printout := FoxPrintout, Backend := FoxBackend,Strings, Global := FoxGlobal,
-	Frontend := FoxFrontend, Files, Machine;
+	Streams, Commands,Diagnostics, Options, Printout := FoxPrintout, Backend := FoxBackend,Strings, Global := FoxGlobal,
+	Frontend := FoxFrontend, Files
+	#IF KERNEL_FOX THEN
+	, Clock
+	#ELSE
+	, Kernel, Machine
+	#END
+	;
 
 CONST
 	(* flags *)
@@ -465,7 +471,12 @@ TYPE
 		filename, path, file: Files.FileName;
 		error: BOOLEAN;
 		diagnostics: Diagnostics.Diagnostics;
-		time: SIGNED32; reader: Streams.Reader; directoryResult: INTEGER;
+		#IF KERNEL_FOX THEN
+		time: SIGNED64;
+		#ELSE
+		time: SIGNED32;
+		#END
+		reader: Streams.Reader; directoryResult: INTEGER;
 		importCache: SyntaxTree.ModuleScope;
 		options: CompilerOptions;
 		replacement: SemanticChecker.Replacement;
@@ -482,7 +493,11 @@ TYPE
 				Files.CreateDirectory("obj/amd64", directoryResult);
 			END;
 
+			#IF KERNEL_FOX THEN
+			time := Clock.MonotonicMillis();
+			#ELSE
 			time := Kernel.GetTicks();
+			#END
 			WHILE Basic.GetStringParameter(context.arg,filename) & ~error DO
 				IF options.srcPath # "" THEN
 					Files.SplitPath(filename, path, file);
@@ -503,7 +518,11 @@ TYPE
 				context.error.Update;
 			END;
 			IF Silent IN options.flags THEN
+				#IF KERNEL_FOX THEN
+				time := Clock.MonotonicMillis()-time;
+				#ELSE
 				time := Kernel.GetTicks()-time;
+				#END
 				context.out.Ln; context.out.String("compiler elapsed ms"); context.out.Int(time,10);
 			END;
 			IF ~error THEN
@@ -590,14 +609,20 @@ TYPE
 	END GetDefaultPlatform;
 
 	PROCEDURE SetupDefaults;
+	#IF ~KERNEL_FOX THEN
 	VAR extension: Files.FileName;
+	#END
 	BEGIN
+		#IF KERNEL_FOX THEN
+		defaultPlatform := "KernelAMD64Wide";
+		#ELSE
 		Machine.GetConfig("ObjectFileExtension", extension);
 		IF extension = "" THEN
 			COPY(Machine.DefaultObjectFileExtension, extension)
 		END;
 		(* infer platform from default object file extension *)
 		platforms.Find("objectFileExtension", extension, defaultPlatform);
+		#END
 	END SetupDefaults;
 BEGIN
 	NEW(platforms);

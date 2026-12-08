@@ -2,10 +2,11 @@
 
 The goal is a Linux amd64 aoe executable that runs without a C library or ELF
 interpreter, while retaining the current libc/pthread implementation as a legacy
-build. This is not implemented yet. Linux remains the host kernel for this
-target; a hardware-native runtime and device drivers are separate future work.
+build. The freestanding shell, compiler, and linker run as separate executables;
+the shipped `aoe` is still hosted. Linux remains the host kernel for this target;
+a hardware-native runtime and device drivers are separate future work.
 
-## Current boundary
+## Hosted runner dependencies
 
 * `source/Linux.Glue.Mod` builds an ELF image requesting the Linux dynamic
   interpreter and `libdl`, then uses dynamic symbol lookup for startup.
@@ -310,8 +311,41 @@ Append `checker.Tool` to build the semantic checker and textual symbol format.
 This kernel build uses statically selected formats instead of hosted module
 reflection. The checker probe publishes a namespaced `.Sym`, imports it with
 an empty cache, resolves an expression using its declarations, and rejects
-a syntactically valid module with a type error. Code generation and
-`Compiler.Compile` are not yet available on this runtime.
+a syntactically valid module with a type error.
+
+## Building and rebuilding the kernel compiler
+
+Append `backend.Tool` after `checker.Tool` to build the Fox AMD64 backend,
+the original `Compiler.Compile` command, and the standalone entry module.
+Then, from the wide target tree's `kernel/amd64` directory:
+
+```sh
+./kernelld kernelcc KernelArguments KernelInstances Builtins KernelCC
+readelf -lWd kernelcc
+./kernelcc 'source with spaces.Mod'
+```
+
+`kernelcc` defaults to `KernelAMD64Wide` and uses the existing Fox compiler
+options, for example `-p=KernelAMD64` to emit v1 objects or `--define=UNIX,AMD64`
+for source conditionals. It registers only the Oberon frontend, AMD backend,
+and the textual symbol and generic object formats. It does not load compiler
+plugins. It reads source and imports with kernel `Files` and produces ordinary
+`.Obj` and `.Sym` files in `obj/amd64/`.
+
+To rebuild without the hosted runner, prepare a fresh tree with `source/*.Mod`
+and `kernel/amd64/*.{Mod,Tool}` in their usual locations. From the new tree's
+`kernel/amd64` directory, run the source checkout's rebuild script with the
+previous generation's executable paths:
+
+```sh
+sh /path/to/aoe/kernel/amd64/selfhost.sh /path/to/kernelcc /path/to/kernelld
+```
+
+The script uses the kernel compile lines of the same recipes. It links a new
+`kernelld` and uses it to link the new `kernelcc`. The test suite checks hosted
+object and symbol parity on a fixture and compares two clean native generations
+byte for byte. The compiler is not yet a command of the freestanding shell, and
+the shipped `aoe` has not switched over.
 
 ## Running an active-object CLI filter
 
