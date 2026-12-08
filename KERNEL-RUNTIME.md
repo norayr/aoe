@@ -306,6 +306,12 @@ compiler session. Keep `.Obj` and `.Sym` files in that tree's `obj/amd64/`.
 `parser.Tool` builds the existing Fox syntax tree and parser and uses a UTC
 `Clock.Get` backend for A2 dates. The native parser probe checks conditional
 source, imports, declarations, error diagnostics, and deep virtual dispatch.
+Append `checker.Tool` to build the semantic checker and textual symbol format.
+This kernel build uses statically selected formats instead of hosted module
+reflection. The checker probe publishes a namespaced `.Sym`, imports it with
+an empty cache, resolves an expression using its declarations, and rejects
+a syntactically valid module with a type error. Code generation and
+`Compiler.Compile` are not yet available on this runtime.
 
 ## Running an active-object CLI filter
 

@@ -1439,14 +1439,15 @@ echo 'PASS: separately compiled active bodies on kernel threads, initialization,
     mkdir -p "$tree" "$tmp/wide/source" "$symbols/obj/amd64"
     cp "$distribution"/kernel/amd64/*.Mod "$tree/"
     cp "$tmp/static/source/"*.Mod "$tmp/wide/source/"
-    for mod in Options FoxBasic FoxScanner Dates FoxSyntaxTree FoxGlobal FoxParser; do
+    for mod in Options FoxBasic FoxScanner Dates FoxSyntaxTree FoxGlobal FoxParser \
+        FoxFingerprinter FoxPrintout FoxFormats FoxSemanticChecker FoxInterfaceComparison FoxTextualSymbolFile; do
         cp "$distribution/source/$mod.Mod" "$tmp/wide/source/"
     done
     {
         for recipe in build streams linker files ld fox; do
             sed 's/-p=KernelAMD64 /-p=KernelAMD64Wide /g' "$distribution/kernel/amd64/$recipe.Tool"
         done
-        cat "$distribution/kernel/amd64/parser.Tool"
+        cat "$distribution/kernel/amd64/parser.Tool" "$distribution/kernel/amd64/checker.Tool"
     } > "$tree/wide.Tool"
     cd "$tree"
     run "$rebuilt" < wide.Tool
@@ -1456,9 +1457,10 @@ echo 'PASS: separately compiled active bodies on kernel threads, initialization,
         reject "$rebuilt" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/DeepTypes.Mod"
         contains 'maximal extension level exceeded'
         run "$rebuilt" Compiler.Compile -p=KernelAMD64Wide \
-            "$distribution/tests/kernel/DeepTypes.Mod" "$distribution/tests/kernel/FoxParserProbe.Mod"
+            "$distribution/tests/kernel/DeepTypes.Mod" "$distribution/tests/kernel/FoxParserProbe.Mod" \
+            "$distribution/tests/kernel/FoxCheckerProbe.Mod"
     )
-    cp "$symbols/obj/amd64/DeepTypes.Obj" "$symbols/obj/amd64/FoxParserProbe.Obj" obj/amd64/
+    cp "$symbols"/obj/amd64/*.Obj obj/amd64/
     run ./kernelld foxparserprobe KernelArguments KernelInstances Builtins FoxParserProbe
     run "$tmp/static/kernel/amd64/kernelld" parserfromv1 KernelArguments KernelInstances Builtins FoxParserProbe
     cmp foxparserprobe parserfromv1 || fail 'v1 and v2 kernel linkers disagreed on a uniform v2 image'
@@ -1479,12 +1481,20 @@ BEGIN value := Get() END Example.
 MODULE
     run ./foxparserprobe
     contains 'Fox parser OK'
+    run ./kernelld foxcheckerprobe KernelArguments KernelInstances Builtins FoxCheckerProbe
+    run env LC_ALL=C readelf -lW foxcheckerprobe
+    if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'foxcheckerprobe needs dynamic loading'; fi
+    [ ! -e obj/amd64/TEST-Provider.Sym ] || fail 'checker probe symbol file already exists'
+    run ./foxcheckerprobe
+    contains 'Fox checker OK'
+    [ -s obj/amd64/TEST-Provider.Sym ] || fail 'checker probe did not publish .Sym'
     cp "$tmp/static/kernel/amd64/obj/amd64/KernelArguments.Obj" obj/amd64/KernelArguments.Obj
     reject ./kernelld mixed KernelArguments KernelInstances Builtins FoxParserProbe
     contains 'mixed kernel ABI markers'
     [ ! -e mixed ] || fail 'mixed kernel ABI link published an output'
 )
 echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox parsing'
+echo 'PASS: native Fox semantic checking, textual symbol export and import, and type errors'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

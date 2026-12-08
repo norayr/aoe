@@ -1,6 +1,10 @@
 MODULE FoxFormats;
 
-IMPORT SyntaxTree := FoxSyntaxTree, Global := FoxGlobal, Strings, Streams, Diagnostics, Options, Files;
+IMPORT SyntaxTree := FoxSyntaxTree, Global := FoxGlobal, Streams, Diagnostics, Options, Files
+#IF ~KERNEL_FOX THEN
+	, Strings
+#END
+	;
 
 TYPE
 	SectionName= ARRAY 256 OF CHAR;
@@ -126,6 +130,8 @@ TYPE
 
 	END ObjectFileFormat;
 
+	(* Kernel builds select statically linked formats without Modules.GetProcedure. *)
+	#IF ~KERNEL_FOX THEN
 	PROCEDURE GetSymbolFileFormat*(CONST name: ARRAY OF CHAR): SymbolFileFormat;
 	VAR
 		procname: ARRAY 256 OF CHAR;
@@ -176,5 +182,6 @@ TYPE
 	BEGIN
 		ASSERT(b);
 	END Assert;
+	#END
 
 END FoxFormats.
