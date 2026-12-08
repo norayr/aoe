@@ -651,9 +651,11 @@ After the command returns it joins every tracked worker, including workers
 created during the join, then flushes the command context and unmaps the image.
 Workers must return normally; an indefinitely waiting worker keeps the
 command from finishing. The loader owns these joins and does not export
-`KernelInstances.Join` to loaded modules. This supports object `EXCLUSIVE`
-and `AWAIT`; module-level monitor hooks and persistent loaded services are
-not exposed. The unchanged `examples/Hello.Mod` runs with this contract.
+`KernelInstances.Join` to loaded modules. `EXCLUSIVE` and `AWAIT` work for
+objects and modules. A loaded module's monitor lives in its writable image;
+its hooks are bound only after matching the resident fingerprints. Persistent
+loaded services are not exposed. The unchanged `examples/Hello.Mod` runs
+with this contract.
 
 ### Calling the runner's I/O from a plugin
 

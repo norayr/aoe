@@ -1533,8 +1533,9 @@ MODULE
         cd "$tmp/context-project"
         cp "$bootstrap"/obj/amd64/*.Sym obj/amd64/
         run "$cli" Compiler.Compile "$distribution/tests/kernel/ContextCommand.Mod" \
-            "$distribution/examples/Hello.Mod" "$distribution/tests/kernel/LoadedActivity.Mod"
-        cp obj/amd64/ContextCommand.Obj obj/amd64/Hello.Obj obj/amd64/LoadedActivity.Obj "$tmp/context-obj-only/obj/amd64/"
+            "$distribution/examples/Hello.Mod" "$distribution/tests/kernel/LoadedActivity.Mod" \
+            "$distribution/tests/kernel/LoadedMonitor.Mod"
+        cp obj/amd64/*.Obj "$tmp/context-obj-only/obj/amd64/"
         cd "$tmp/context-obj-only"
         run "$cli" ContextCommand
         printf 'ContextCommand.Error\nContextCommand.Filter\nContextCommand.NoMatch\n' > expected
@@ -1583,6 +1584,10 @@ finally:
 PY
         reject "$cli" LoadedActivity.Run < /dev/null
         contains 'Command not successful'
+        run "$cli" KernelObjects.Inspect --sections < obj/amd64/LoadedMonitor.Obj
+        contains 'references 0x7453e584ac1cfe94 KernelMonitors.WaitUntil'
+        run timeout 10 "$cli" LoadedMonitor.Run
+        contains 'loaded module monitor OK'
     )
     (
         install="$tmp/relocated native tools"
@@ -1703,6 +1708,7 @@ echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rej
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
 echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
 echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
+echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary

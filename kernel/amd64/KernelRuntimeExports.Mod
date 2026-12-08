@@ -21,6 +21,8 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	NewObjectFP = 02162737F382220BBH;
 	ActivateFP = 09AE914D2461B8343H; EnterFP = 056F8B1CEA553A205H;
 	LeaveFP = 0DDD2FD76A553A201H; WaitUntilFP = 0D3738B252560B0FCH;
+	ModuleEnterFP = 06FD2E0484A821F51H; ModuleLeaveFP = 0E4F8ACF04A821F55H;
+	ModuleWaitUntilFP = 07453E584AC1CFE94H;
 	#END
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
@@ -38,7 +40,7 @@ TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED6
 PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
 	#IF KERNEL_WIDE_SHELL THEN
-	IF H.SegmentIs(h,module,"KernelInstances") OR H.SegmentIs(h,module,"Commands") OR
+	IF H.SegmentIs(h,module,"KernelInstances") OR H.SegmentIs(h,module,"KernelMonitors") OR H.SegmentIs(h,module,"Commands") OR
 		H.SegmentIs(h,module,"Streams") THEN RETURN TRUE END;
 	#END
 	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
@@ -55,6 +57,8 @@ VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	activate: PROCEDURE(body: KernelThreads.Body; self: ADDRESS);
 	monitor: PROCEDURE(self: ADDRESS);
 	waitUntil: PROCEDURE(self: ADDRESS; predicate: KernelMonitors.Predicate; frame: ADDRESS);
+	moduleMonitor: PROCEDURE(VAR monitor: KernelMonitors.Monitor);
+	moduleWaitUntil: PROCEDURE(VAR monitor: KernelMonitors.Monitor; predicate: KernelMonitors.Predicate; frame: ADDRESS);
 	#END
 BEGIN
 	implicit := FALSE;
@@ -75,6 +79,19 @@ BEGIN
 			monitor := KernelInstances.Leave; fingerprint := LeaveFP; RETURN SYSTEM.VAL(ADDRESS,monitor)
 		ELSIF H.SegmentIs(h,name[1],"WaitUntil") THEN
 			waitUntil := KernelInstances.WaitUntil; fingerprint := WaitUntilFP; RETURN SYSTEM.VAL(ADDRESS,waitUntil)
+		END;
+		RETURN 0
+	END;
+	IF H.SegmentIs(h,name[0],"KernelMonitors") THEN
+		(* Fox supplies a writable, zeroed monitor in the image. Unlike
+		   the implicit object hooks, these calls always have fingerprints. *)
+		IF H.SegmentIs(h,name[1],"Enter") THEN
+			moduleMonitor := KernelMonitors.Enter; fingerprint := ModuleEnterFP; RETURN SYSTEM.VAL(ADDRESS,moduleMonitor)
+		ELSIF H.SegmentIs(h,name[1],"Leave") THEN
+			moduleMonitor := KernelMonitors.Leave; fingerprint := ModuleLeaveFP; RETURN SYSTEM.VAL(ADDRESS,moduleMonitor)
+		ELSIF H.SegmentIs(h,name[1],"WaitUntil") THEN
+			moduleWaitUntil := KernelMonitors.WaitUntil; fingerprint := ModuleWaitUntilFP;
+			RETURN SYSTEM.VAL(ADDRESS,moduleWaitUntil)
 		END;
 		RETURN 0
 	END;
