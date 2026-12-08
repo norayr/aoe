@@ -19,3 +19,7 @@ Compiler.Compile -p=KernelAMD64Wide KernelCC.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelLinkCommand.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelContextCall.Mod
 Compiler.Compile -p=KernelAMD64Wide KernelLoadedWorkers.Mod
+Compiler.Compile -p=KernelAMD64Wide LinuxAMD64Directories.Mod
+Compiler.Compile -p=KernelAMD64Wide KernelGrepFiles.Mod
+Compiler.Compile -p=KernelAMD64Wide ../../source/regex.Mod
+Compiler.Compile -p=KernelAMD64Wide --define=UNIX,AMD64,KERNEL_GREP ../../source/grep.Mod

@@ -437,6 +437,16 @@ printf 'hello aoe\n' | ./kernelcli KernelWC.Run
 ./kernelcli KernelCopy.Run 'input file' > output.bin
 ```
 
+The wide build also produces loadable `grep.Obj` and `regex.Obj`. Keep both
+in the project's or installation's `obj/amd64/` directory. They share the
+hosted literal and regex matcher; the kernel adapter streams regular files
+and enumerates globs using Linux syscalls. For example:
+
+```sh
+./kernelcli -c 'Shell.Copy < input.txt | grep.Regex -in "^alpha"'
+./kernelcli grep.Word -l alpha 'notes/*.txt'
+```
+
 With no arguments, `./kernelcli` opens a `> ` prompt on a terminal. After
 compiling the `Echo` example below, type `Ec`, press Tab, type `R` and press
 Tab again: the line is now `Echo.Run`. A unique match replaces the command

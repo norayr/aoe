@@ -2,11 +2,16 @@ MODULE grep;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 (** Adapted from polpo's src/cli/grep.Mod for aoe's Commands.Context streams. *)
-IMPORT Commands, Streams, Files, Strings, Unix, regex;
+IMPORT Commands, Streams, regex,
+#IF KERNEL_GREP THEN
+  KernelGrepFiles, Heaps;
+#ELSE
+  Files, Strings, Unix;
+#END
 
 (* Preserve polpo's glob rules; the A2 filesystem enumerator only handles '*'. *)
-PROCEDURE GlobMatchAt(CONST pat, name: ARRAY OF CHAR; pi, ni: SIZE): BOOLEAN;
-VAR i: SIZE;
+PROCEDURE GlobMatchAt(CONST pat, name: ARRAY OF CHAR; pi, ni: SIGNED64): BOOLEAN;
+VAR i: SIGNED64;
 BEGIN
   LOOP
     IF pat[pi] = "*" THEN
@@ -128,6 +133,15 @@ TYPE
       END
     END SearchStream;
 
+    #IF KERNEL_GREP THEN
+    PROCEDURE SearchMask(CONST mask: ARRAY OF CHAR);
+    BEGIN
+      IF mask = "-" THEN SearchStream(context.in, "")
+      ELSIF mask = "" THEN Error("empty filename", "")
+      ELSE KernelGrepFiles.Scan(mask, GlobMatchAt, SELF.SearchStream, SELF.Error)
+      END
+    END SearchMask;
+    #ELSE
     PROCEDURE SearchFile(CONST path, name: ARRAY OF CHAR);
     VAR file: Files.File; reader: Files.Reader; status: Unix.Status; res: SIGNED32;
     BEGIN
@@ -166,6 +180,7 @@ TYPE
       enum.Close;
       IF ~any THEN Error("no files matched", mask) END
     END SearchMask;
+    #END
 
     PROCEDURE Run(literal: BOOLEAN);
     VAR arg: ARRAY 4096 OF CHAR; expression: ARRAY 4096 OF CHAR;

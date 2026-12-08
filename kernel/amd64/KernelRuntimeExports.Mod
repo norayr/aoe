@@ -3,7 +3,7 @@ MODULE KernelRuntimeExports;
 
 IMPORT SYSTEM, H := KernelObjectHeaders, Args := KernelArguments, Builtins, Heaps, KernelCollector, KernelIO
 	#IF KERNEL_WIDE_SHELL THEN
-	, KernelInstances, KernelLoadedWorkers, KernelMonitors, KernelThreads
+	, KernelInstances, KernelLoadedWorkers, KernelMonitors, KernelThreads, KernelGrepFiles
 	#END
 	;
 
@@ -23,6 +23,7 @@ CONST WriteLineFP = 08967640985FA2F25H; WriteAllFP = 0D6B040322D163295H; ItemFP 
 	LeaveFP = 0DDD2FD76A553A201H; WaitUntilFP = 0D3738B252560B0FCH;
 	ModuleEnterFP = 06FD2E0484A821F51H; ModuleLeaveFP = 0E4F8ACF04A821F55H;
 	ModuleWaitUntilFP = 07453E584AC1CFE94H;
+	GrepScanFP = 0CB5EEC5EE077F9D8H;
 	#END
 TYPE LineWriter = PROCEDURE(fd: SIGNED32; CONST message: ARRAY OF CHAR): SIGNED64;
 	Writer = PROCEDURE(fd: SIGNED32; CONST buffer: ARRAY OF CHAR; count: SIGNED64): SIGNED64;
@@ -41,7 +42,7 @@ PROCEDURE Resident*(CONST h: H.Header; module: SIGNED32): BOOLEAN;
 BEGIN
 	#IF KERNEL_WIDE_SHELL THEN
 	IF H.SegmentIs(h,module,"KernelInstances") OR H.SegmentIs(h,module,"KernelMonitors") OR H.SegmentIs(h,module,"Commands") OR
-		H.SegmentIs(h,module,"Streams") THEN RETURN TRUE END;
+		H.SegmentIs(h,module,"Streams") OR H.SegmentIs(h,module,"KernelGrepFiles") THEN RETURN TRUE END;
 	#END
 	RETURN H.SegmentIs(h,module,"KernelIO") OR H.SegmentIs(h,module,"KernelArguments") OR
 		H.SegmentIs(h,module,"Builtins") OR H.SegmentIs(h,module,"Heaps") OR H.SegmentIs(h,module,"KernelCollector")
@@ -59,6 +60,7 @@ VAR line: LineWriter; write: Writer; item: ItemReader; current: CurrentReader;
 	waitUntil: PROCEDURE(self: ADDRESS; predicate: KernelMonitors.Predicate; frame: ADDRESS);
 	moduleMonitor: PROCEDURE(VAR monitor: KernelMonitors.Monitor);
 	moduleWaitUntil: PROCEDURE(VAR monitor: KernelMonitors.Monitor; predicate: KernelMonitors.Predicate; frame: ADDRESS);
+	grepScan: PROCEDURE(CONST mask: ARRAY OF CHAR; matches: KernelGrepFiles.Match; visit: KernelGrepFiles.Visit; error: KernelGrepFiles.Report);
 	#END
 BEGIN
 	implicit := FALSE;
@@ -94,6 +96,9 @@ BEGIN
 			RETURN SYSTEM.VAL(ADDRESS,moduleWaitUntil)
 		END;
 		RETURN 0
+	END;
+	IF H.SegmentIs(h,name[0],"KernelGrepFiles") & H.SegmentIs(h,name[1],"Scan") THEN
+		grepScan := KernelGrepFiles.Scan; fingerprint := GrepScanFP; RETURN SYSTEM.VAL(ADDRESS,grepScan)
 	END;
 	#END
 	IF H.SegmentIs(h,name[0],"KernelIO") THEN

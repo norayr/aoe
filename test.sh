@@ -1529,6 +1529,48 @@ MODULE
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
     (
         cli="$bootstrap/kernelcli"
+        mkdir -p "$tmp/native-grep/obj/amd64"
+        cd "$tmp/native-grep"
+        printf 'Alpha\r\nbeta\nALPHA\romega' > 'grep input.txt'
+        printf 'Shell.Copy < "grep input.txt" | grep.Word -i alpha | grep.Regex -vn "^ALPHA$"\n' > grep.Tool
+        run "$runner" < grep.Tool
+        cp "$tmp/output" hosted
+        cp "$bootstrap/obj/amd64/grep.Obj" "$bootstrap/obj/amd64/regex.Obj" obj/amd64/
+        run env PATH= "$cli" < grep.Tool
+        cmp hosted "$tmp/output" || fail 'hosted and native grep pipeline outputs differ'
+        run "$cli" grep.Word -n beta 'grep input.txt'
+        printf 'grep input.txt:2:beta\n' > expected
+        cmp expected "$tmp/output" || fail 'native grep direct operand or line number differs'
+        cp 'grep input.txt' 'grep other.txt'
+        mkdir 'grep empty.txt'
+        run env PWD=/a/stale/directory "$cli" grep.Regex -ln '^beta$' 'grep ?????.txt'
+        sort "$tmp/output" > actual
+        printf '%s/grep input.txt\n%s/grep other.txt\n' "$PWD" "$PWD" > expected
+        cmp expected actual || fail 'grep glob did not preserve paths or skip directories'
+        run "$cli" grep.Word '' < 'grep input.txt'
+        printf 'Alpha\nbeta\nALPHA\nomega\n' > expected
+        cmp expected "$tmp/output" || fail 'native grep lost an empty argument or text line'
+        awk 'BEGIN { for (i=0;i<20000;i++) printf "x"; printf "needle\n" }' > long.txt
+        run "$cli" grep.Word needle long.txt
+        { printf 'long.txt:'; cat long.txt; } > expected
+        cmp expected "$tmp/output" || fail 'native grep truncated a long regular file line'
+        reject "$cli" grep.Word missing < 'grep input.txt'
+        [ ! -s "$tmp/output" ] || fail 'native grep printed a diagnostic for no match'
+        reject "$cli" grep.Word beta 'missing*.txt'
+        contains 'grep: no files matched'
+        reject "$cli" grep.Word beta 'grep empty.txt'
+        contains 'grep: is a directory'
+        mkfifo grep.fifo
+        reject "$cli" grep.Word beta grep.fifo
+        contains 'grep: cannot open'
+        reject "$cli" grep.Regex '[' < 'grep input.txt'
+        contains 'grep: invalid pattern'
+        run "$cli" grep
+        contains grep.Word
+        contains grep.Regex
+    )
+    (
+        cli="$bootstrap/kernelcli"
         mkdir -p "$tmp/context-project/obj/amd64" "$tmp/context-obj-only/obj/amd64"
         cd "$tmp/context-project"
         cp "$bootstrap"/obj/amd64/*.Sym obj/amd64/
@@ -1709,6 +1751,7 @@ echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves f
 echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
 echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
 echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'
+echo 'PASS: loadable native grep matches hosted pipelines and searches files and globs without libc'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
