@@ -2,8 +2,8 @@
 
 The goal is a Linux amd64 aoe executable that runs without a C library or ELF
 interpreter, while retaining the current libc/pthread implementation as a legacy
-build. The wide freestanding shell includes the compiler; standalone compiler
-and linker entry points are also available. The shipped `aoe` is still hosted.
+build. The wide freestanding shell includes the compiler and ELF64 linker;
+standalone entry points are also available. The shipped `aoe` is still hosted.
 Linux remains the host kernel for this target;
 a hardware-native runtime and device drivers are separate future work.
 
@@ -271,7 +271,18 @@ ELF. Name modules that supply implicit Fox runtime fixups explicitly if they
 are not in the import graph. The linker checks the kernel ABI marker on every
 input, rejects mixtures of v1 and v2, and publishes by same-directory rename only after
 linking and writing succeed. It does not need `.Sym` files. This is the Linux
-amd64 ELF subset, not a port of all the hosted `Linker.Link` options or formats.
+amd64 ELF subset, also exposed as `Linker.Link` in the wide shell:
+
+```sh
+./kernelcli Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ \
+    --executable '--fileName=next shell' KernelArguments KernelInstances KernelCLI
+```
+
+The command defaults to ELF64, `obj/amd64/`, and output `oberon`. It accepts
+`--silent`, and `--executable` enables execute bits. Inputs are module names,
+not filenames. Unsupported options (including link logs and other output
+formats) fail rather than being ignored. Unlike the standalone command,
+the shell command prints a success message unless `--silent` is given.
 
 `files.Tool` builds the kernel target's compiler-facing `Files` subset after
 `streams.Tool`. `Files.Old` snapshots a regular file into traced memory and

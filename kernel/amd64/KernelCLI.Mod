@@ -4,7 +4,7 @@ MODULE KernelCLI;
 IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Cmd := KernelCommandLine, Shell := KernelShellSession, KernelObjectPaths,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls
 	#IF KERNEL_WIDE_SHELL THEN
-	, KernelCompileCommand
+	, KernelCompileCommand, KernelLinkCommand
 	#END
 	;
 
@@ -31,12 +31,14 @@ BEGIN
 			(KernelIO.WriteLine(1, "       kernelcli --config=file.Tool [command [operands]]") # 0) OR
 		(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		#IF KERNEL_WIDE_SHELL THEN
-		IF KernelIO.WriteLine(1, "       kernelcli Compiler.Compile [Fox options] source.Mod ...") # 0 THEN RETURN 1 END;
+		IF (KernelIO.WriteLine(1, "       kernelcli Compiler.Compile [Fox options] source.Mod ...") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli Linker.Link --fileFormat=ELF64 --executable --fileName=OUTPUT MODULE ...") # 0) THEN RETURN 1 END;
 		#END
 		RETURN 0
 	END;
 	#IF KERNEL_WIDE_SHELL THEN
-	IF Args.Matches(name,B.Compile) THEN RETURN KernelCompileCommand.Run(operands) END;
+	IF Args.Matches(name,B.Compile) THEN RETURN KernelCompileCommand.Run(operands)
+	ELSIF Args.Matches(name,B.Link) THEN RETURN KernelLinkCommand.Run(operands) END;
 	#END
 	IF Args.Matches(name, "--modules") THEN
 		IF operands.count # 0 THEN KernelIO.ErrorLine("kernelcli: --modules takes no operands"); RETURN 2 END;

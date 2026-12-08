@@ -1553,6 +1553,19 @@ TOOL
         grep -Fq 'WideCommand done.' 'compile log' || fail 'wide shell did not redirect compiler output'
         run "$cli" Compiler
         contains 'Compiler.Compile'
+        run "$cli" Linker
+        contains 'Linker.Link'
+        run "$cli" Linker.Link -p=Linux64 --fileFormat=ELF64 "--path=$bootstrap/obj/amd64" \
+            --executable '--fileName=relinked shell' KernelArguments KernelInstances KernelCLI
+        contains 'Link successful. Written files: relinked shell'
+        cmp 'relinked shell' "$cli" || fail 'Linker.Link and kernelld emitted different ELFs'
+        run './relinked shell' Compiler
+        contains 'Compiler.Compile'
+        reject "$cli" Linker.Link --fileFormat=Raw '--fileName=relinked shell' KernelCLI
+        contains 'unsupported option'
+        reject "$cli" Linker.Link '--fileName=relinked shell' Missing
+        contains 'cannot open object'
+        cmp 'relinked shell' "$cli" || fail 'failed Linker.Link changed the executable'
         reject "$tmp/static/kernel/amd64/kernelcli" WideCommand.Run
         contains 'incompatible kernel ABI marker'
         if grep -Fq 'wide command initialized' "$tmp/output"; then fail 'v1 shell initialized a v2 module'; fi
@@ -1578,6 +1591,7 @@ echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox 
 echo 'PASS: native Fox semantic checking, textual symbol export and import, and type errors'
 echo 'PASS: freestanding Fox AMD64 output matches hosted output; two clean native generations match'
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
+echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
