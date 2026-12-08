@@ -4,30 +4,54 @@
 set -efu
 
 if [ "$#" -ne 2 ]; then
-    echo 'usage: sh selfhost.sh /path/to/kernelcc /path/to/kernelld' >&2
+    echo 'usage: sh selfhost.sh /path/to/kernelcc /path/to/kernelld | --shell /path/to/kernelcli' >&2
     exit 2
 fi
 cc=$1
 ld=$2
 
-# The .Tool recipes contain literal, whitespace-separated operands. Reuse
-# only the kernel compile lines; the hosted linker and runner are not used.
-for recipe in build streams linker files ld fox parser checker backend; do
+# Keep one build order for both bootstrap paths. The selected .Tool lines
+# have literal, whitespace-separated operands (no shell substitutions).
+compile() {
+    if [ "$cc" = --shell ]; then
+        printf 'Compiler.Compile'
+        printf ' %s' "$@"
+        printf '\n'
+    else
+        "$cc" "$@"
+    fi
+}
+
+recipes() {
+    for recipe in build streams linker files ld fox parser checker backend; do
+        while read -r command platform operands; do
+            case "$command $platform" in
+                'Compiler.Compile -p=KernelAMD64'|'Compiler.Compile -p=KernelAMD64Wide')
+                    compile -p=KernelAMD64Wide $operands ;;
+            esac
+        done < "$recipe.Tool"
+    done
+
     while read -r command platform operands; do
         case "$command $platform" in
-            'Compiler.Compile -p=KernelAMD64'|'Compiler.Compile -p=KernelAMD64Wide')
-                "$cc" -p=KernelAMD64Wide $operands ;;
+            'Compiler.Compile -p=KernelAMD64')
+                compile -p=KernelAMD64Wide --define=UNIX,AMD64,KERNEL_WIDE_SHELL $operands ;;
         esac
-    done < "$recipe.Tool"
-done
+    done < cli.Tool
+}
 
-while read -r command platform operands; do
-    case "$command $platform" in
-        'Compiler.Compile -p=KernelAMD64')
-            "$cc" -p=KernelAMD64Wide --define=UNIX,AMD64,KERNEL_WIDE_SHELL $operands ;;
-    esac
-done < cli.Tool
-
-"$ld" kernelld KernelArguments KernelInstances Builtins KernelLD
-./kernelld kernelcc KernelArguments KernelInstances Builtins KernelCC
-./kernelld kernelcli KernelArguments KernelInstances KernelCLI
+if [ "$cc" = --shell ]; then
+    plan=$(recipes)
+    {
+        printf '%s\n' "$plan"
+        printf '%s\n' \
+            'Linker.Link --silent --executable --fileName=kernelld KernelArguments KernelInstances Builtins KernelLD' \
+            'Linker.Link --silent --executable --fileName=kernelcc KernelArguments KernelInstances Builtins KernelCC' \
+            'Linker.Link --silent --executable --fileName=kernelcli KernelArguments KernelInstances KernelCLI'
+    } | "$2"
+else
+    recipes
+    "$ld" kernelld KernelArguments KernelInstances Builtins KernelLD
+    ./kernelld kernelcc KernelArguments KernelInstances Builtins KernelCC
+    ./kernelld kernelcli KernelArguments KernelInstances KernelCLI
+fi

@@ -1512,7 +1512,14 @@ MODULE
         next="$tmp/wide/native$generation/amd64"
         mkdir -p "$next"
         cp "$distribution"/kernel/amd64/*.Mod "$distribution"/kernel/amd64/*.Tool "$next/"
-        (cd "$next" && run sh "$distribution/kernel/amd64/selfhost.sh" "$bootstrap/kernelcc" "$bootstrap/kernelld")
+        (
+            cd "$next"
+            if [ "$generation" -eq 1 ]; then
+                run sh "$distribution/kernel/amd64/selfhost.sh" "$bootstrap/kernelcc" "$bootstrap/kernelld"
+            else
+                run env PATH= /bin/sh "$distribution/kernel/amd64/selfhost.sh" --shell "$bootstrap/kernelcli"
+            fi
+        )
         bootstrap=$next
     done
     first="$tmp/wide/native1/amd64"
@@ -1589,7 +1596,7 @@ MODULE
 )
 echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox parsing'
 echo 'PASS: native Fox semantic checking, textual symbol export and import, and type errors'
-echo 'PASS: freestanding Fox AMD64 output matches hosted output; two clean native generations match'
+echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell alone rebuilds the native tools byte for byte'
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
 cd "$tmp/selfhost"

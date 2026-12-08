@@ -351,17 +351,22 @@ previous generation's executable paths:
 
 ```sh
 sh /path/to/aoe/kernel/amd64/selfhost.sh /path/to/kernelcc /path/to/kernelld
+# Or rebuild with only an existing wide shell:
+sh /path/to/aoe/kernel/amd64/selfhost.sh --shell /path/to/kernelcli
 ```
 
 The script uses the kernel compile lines of the same recipes, then builds
 `cli.Tool`'s modules with `KernelAMD64Wide` and the `KERNEL_WIDE_SHELL` define.
-It links a new `kernelld` and uses it to link `kernelcc` and `kernelcli`.
+The standalone mode links a new `kernelld` and uses it to link `kernelcc`
+and `kernelcli`. The `--shell` mode instead sends the recipes to one wide
+shell, whose `Compiler.Compile` and `Linker.Link` commands build all outputs.
+No external compiler or linker runs in that mode.
 The wide shell exposes `Compiler.Compile` in scripts, at the prompt, and on
 argv. Its loader accepts v2 objects and rejects v1 before initialization. It
 binds the resident allocator for ordinary `NEW` of objects; this does not add
 dynamic worker activation or monitor hooks. The test suite checks hosted
-object and symbol parity on a fixture, compares two
-clean native generations byte for byte, and compiles and runs a v2 module from
+object and symbol parity on a fixture, compares the standalone and shell-only
+native generations byte for byte, and compiles and runs a v2 module from
 one shell script. The shipped `aoe` has not switched over.
 
 ## Running an active-object CLI filter
