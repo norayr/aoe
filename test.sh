@@ -985,7 +985,7 @@ done
     cmp 'second linker' third || fail 'failed link replaced existing executable'
     cp "$tmp/cli-only/untagged.Obj" obj/amd64/Measure.Obj
     reject ./third incompatible KernelPlugin
-    contains 'missing linux-amd64-v1 marker'
+    contains 'missing kernel ABI marker'
     [ ! -e incompatible ] || fail 'incompatible object produced an output file'
 )
 echo 'PASS: kernel-only ELF linker relinks itself and the shell from .Obj files'
@@ -1433,6 +1433,58 @@ run "$rebuilt" Compiler.Compile -p=Unix64 --metaData=simple --kernelMonitors "$d
 run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ --fileName=activityprobe --executable KernelInstances ActivityProbe
 run timeout 15 ./activityprobe
 echo 'PASS: separately compiled active bodies on kernel threads, initialization, AWAIT and join'
+(
+    tree="$tmp/wide/kernel/amd64"
+    symbols="$tmp/wide-symbols"
+    mkdir -p "$tree" "$tmp/wide/source" "$symbols/obj/amd64"
+    cp "$distribution"/kernel/amd64/*.Mod "$tree/"
+    cp "$tmp/static/source/"*.Mod "$tmp/wide/source/"
+    for mod in Options FoxBasic FoxScanner Dates FoxSyntaxTree FoxGlobal FoxParser; do
+        cp "$distribution/source/$mod.Mod" "$tmp/wide/source/"
+    done
+    {
+        for recipe in build streams linker files ld fox; do
+            sed 's/-p=KernelAMD64 /-p=KernelAMD64Wide /g' "$distribution/kernel/amd64/$recipe.Tool"
+        done
+        cat "$distribution/kernel/amd64/parser.Tool"
+    } > "$tree/wide.Tool"
+    cd "$tree"
+    run "$rebuilt" < wide.Tool
+    cp obj/amd64/*.Sym "$symbols/obj/amd64/"
+    (
+        cd "$symbols"
+        reject "$rebuilt" Compiler.Compile -p=KernelAMD64 "$distribution/tests/kernel/DeepTypes.Mod"
+        contains 'maximal extension level exceeded'
+        run "$rebuilt" Compiler.Compile -p=KernelAMD64Wide \
+            "$distribution/tests/kernel/DeepTypes.Mod" "$distribution/tests/kernel/FoxParserProbe.Mod"
+    )
+    cp "$symbols/obj/amd64/DeepTypes.Obj" "$symbols/obj/amd64/FoxParserProbe.Obj" obj/amd64/
+    run ./kernelld foxparserprobe KernelArguments KernelInstances Builtins FoxParserProbe
+    run "$tmp/static/kernel/amd64/kernelld" parserfromv1 KernelArguments KernelInstances Builtins FoxParserProbe
+    cmp foxparserprobe parserfromv1 || fail 'v1 and v2 kernel linkers disagreed on a uniform v2 image'
+    run env LC_ALL=C readelf -lW foxparserprobe
+    if grep -Eq 'INTERP|DYNAMIC' "$tmp/output"; then fail 'foxparserprobe needs dynamic loading'; fi
+    cat > 'source input.Mod' <<'MODULE'
+MODULE Example IN TEST;
+IMPORT Clock, A := Alias IN TEST;
+#IF AMD64 THEN
+CONST Choice = 2AH;
+#ELSE
+CONST Wrong = 0;
+#END
+VAR value: SIGNED32;
+PROCEDURE Get*(): SIGNED32;
+BEGIN RETURN Choice END Get;
+BEGIN value := Get() END Example.
+MODULE
+    run ./foxparserprobe
+    contains 'Fox parser OK'
+    cp "$tmp/static/kernel/amd64/obj/amd64/KernelArguments.Obj" obj/amd64/KernelArguments.Obj
+    reject ./kernelld mixed KernelArguments KernelInstances Builtins FoxParserProbe
+    contains 'mixed kernel ABI markers'
+    [ ! -e mixed ] || fail 'mixed kernel ABI link published an output'
+)
+echo 'PASS: wide kernel type guards, virtual dispatch, UTC dates and native Fox parsing'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

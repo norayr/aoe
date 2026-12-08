@@ -616,6 +616,7 @@ BEGIN
 	DoAddPlatform("Unix32","-b=AMD --bits=32 --mergeSections --traceModule=Trace --objectFileExtension=.GofU --symbolFileExtension=.SymU --trackLeave --preciseGC --writeBarriers --cellsAreObjects --platformCC=C --define=UNIX,I386");
 	DoAddPlatform("Unix64","-b=AMD --bits=64 --mergeSections --traceModule=Trace --objectFileExtension=.Obj --symbolFileExtension=.Sym --trackLeave --preciseGC --writeBarriers --cellsAreObjects --platformCC=C --define=UNIX,AMD64");
 	DoAddPlatform("KernelAMD64","-b=AMD --bits=64 --mergeSections --metaData=simple --kernelMonitors --kernelABI --cellsAreObjects --platformCC=C --objectFileExtension=.Obj --symbolFileExtension=.Sym --define=UNIX,AMD64");
+	DoAddPlatform("KernelAMD64Wide","-b=AMD --bits=64 --mergeSections --metaData=simple --kernelMonitors --kernelABI --kernelWideTags --cellsAreObjects --platformCC=C --objectFileExtension=.Obj --symbolFileExtension=.Sym --define=UNIX,AMD64");
 
 	SetupDefaults;
 END Compiler.

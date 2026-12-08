@@ -12011,7 +12011,9 @@ TYPE
 				TypeRecordBaseOffset := 0;
 				RecordBaseOffset := 0;
 			ELSIF simple THEN
-				TypeTags := 3; (* only 3 extensions allowed *)
+				IF implementationEmitter.backend.kernelWideTags THEN TypeTags := 16
+				ELSE TypeTags := 3 (* traditional simple metadata *)
+				END;
 				BaseTypesTableOffset := 1;
 				MethodTableOffset := BaseTypesTableOffset+TypeTags;
 				TypeRecordBaseOffset := 0;
@@ -14234,7 +14236,7 @@ TYPE
 		profile-: BOOLEAN;
 		noRuntimeChecks: BOOLEAN;
 		simpleMetaData-: BOOLEAN;
-		kernelMonitors, kernelABI: BOOLEAN;
+		kernelMonitors, kernelABI, kernelWideTags: BOOLEAN;
 		noAsserts: BOOLEAN;
 		optimize-: BOOLEAN;
 		cooperative-: BOOLEAN;
@@ -14338,7 +14340,9 @@ TYPE
 			IF kernelABI THEN
 				Global.GetModuleSegmentedName(x,abiName);
 				Basic.SuffixSegmentedName(abiName,Basic.MakeString("@KernelABI"));
-				Basic.SuffixSegmentedName(abiName,Basic.MakeString("linux-amd64-v1"));
+				IF kernelWideTags THEN Basic.SuffixSegmentedName(abiName,Basic.MakeString("linux-amd64-v2"))
+				ELSE Basic.SuffixSegmentedName(abiName,Basic.MakeString("linux-amd64-v1"))
+				END;
 				abiSection := implementationEmitter.NewSection(module.allSections,Sections.ConstSection,abiName,NIL,FALSE);
 				abiSection.SetExported(TRUE)
 			END;
@@ -14358,6 +14362,9 @@ TYPE
 		PROCEDURE ProcessSyntaxTreeModule*(syntaxTreeModule: SyntaxTree.Module): Formats.GeneratedModule;
 		VAR family: SyntaxTree.IdentifierString;
 		BEGIN
+			IF kernelWideTags & ~kernelABI THEN
+				Error(syntaxTreeModule.sourceName,Basic.invalidPosition,Streams.Invalid,"wide kernel tags require the kernel ABI marker"); RETURN NIL
+			END;
 			IF kernelMonitors & (~simpleMetaData OR cooperative) THEN
 				Error(syntaxTreeModule.sourceName,Basic.invalidPosition,Streams.Invalid,"kernel monitors require non-cooperative simple metadata");
 				RETURN NIL
@@ -14419,6 +14426,7 @@ TYPE
 			options.Add(0X,"metaData",Options.String);
 			options.Add(0X,"kernelMonitors",Options.Flag);
 			options.Add(0X,"kernelABI",Options.Flag);
+			options.Add(0X,"kernelWideTags",Options.Flag);
 			options.Add('o',"optimize", Options.Flag);
 			options.Add(0X,"preregisterStatic", Options.Flag);
 			options.Add(0X,"cellsAreObjects", Options.Flag);
@@ -14439,6 +14447,7 @@ TYPE
 			cooperative := options.GetFlag("cooperative");
 			kernelMonitors := options.GetFlag("kernelMonitors");
 			kernelABI := options.GetFlag("kernelABI");
+			kernelWideTags := options.GetFlag("kernelWideTags");
 			IF options.GetString("objectFile",string) & (string = "Minos") THEN
 				simpleMetaData := TRUE
 			END;

@@ -55,21 +55,26 @@ END Messages;
 (* Parse trusted FoxOFB v8 inputs using the native A2 reader. The marker is
    checked on each object, independent of symbol-reference fingerprints. *)
 TYPE Loader = OBJECT (L.Linker)
-	VAR owner,tag,abi: SIGNED64; tagged: BOOLEAN;
+	VAR owner,tag,abi,abiV1,abiV2: SIGNED64; tagged: BOOLEAN;
 
 	PROCEDURE Expect(module: SIGNED64);
 	BEGIN
-		owner := module; tag := StringPool.GetIndex1('@KernelABI'); abi := StringPool.GetIndex1('linux-amd64-v1'); tagged := FALSE
+		owner := module; tag := StringPool.GetIndex1('@KernelABI');
+		abiV1 := StringPool.GetIndex1('linux-amd64-v1'); abiV2 := StringPool.GetIndex1('linux-amd64-v2'); tagged := FALSE
 	END Expect;
 
 	PROCEDURE AddSection*(CONST section: O.Section);
+	VAR version: SIGNED64;
 	BEGIN
 		IF section.identifier.name[1] = tag THEN
-			IF tagged OR (section.identifier.name[0] # owner) OR (section.identifier.name[2] # abi) OR
+			version := section.identifier.name[2];
+			IF tagged OR (section.identifier.name[0] # owner) OR ((version # abiV1) & (version # abiV2)) OR
 				(section.identifier.name[3] # -1) OR (section.type # O.Const) OR section.fixed OR
 				(section.unit # 8) OR (section.bits.GetSize() # 0) OR (section.aliases # 0) OR (section.fixups # 0) THEN
 				Error('object','incompatible kernel ABI marker'); RETURN
 			END;
+			IF abi = 0 THEN abi := version
+			ELSIF abi # version THEN Error('object','mixed kernel ABI markers'); RETURN END;
 			tagged := TRUE
 		END;
 		AddSection^(section)
@@ -155,7 +160,7 @@ BEGIN
 			END;
 			IF ~linker.error THEN
 				reader.SetPos(0); linker.Expect(key[0]); L.Load(reader,linker);
-				IF ~linker.tagged THEN linker.Error(path,'missing linux-amd64-v1 marker') END;
+				IF ~linker.error & ~linker.tagged THEN linker.Error(path,'missing kernel ABI marker') END;
 				IF ~linker.error THEN linker.EnterBlocks; table.Put(key,done) END
 			END
 		END

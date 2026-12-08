@@ -266,8 +266,8 @@ cmp kernelld kernelld-next
 `kernelld OUTPUT MODULE [MODULE ...]` looks in `obj/amd64/`, recursively loads
 declared imports, and runs initializers in dependency order in the resulting
 ELF. Name modules that supply implicit Fox runtime fixups explicitly if they
-are not in the import graph. The linker checks the `linux-amd64-v1` marker on
-every input and publishes the executable by same-directory rename only after
+are not in the import graph. The linker checks the kernel ABI marker on every
+input, rejects mixtures of v1 and v2, and publishes by same-directory rename only after
 linking and writing succeed. It does not need `.Sym` files. This is the Linux
 amd64 ELF subset, not a port of all the hosted `Linker.Link` options or formats.
 
@@ -293,6 +293,19 @@ compiler invocations, expose the kernel `.Sym` files in a separate working
 directory without the kernel `.Obj` files, so they cannot shadow the hosted
 compiler's own modules. `FoxScannerProbe.Mod` exercises file input, token
 values and lexer diagnostics in an ELF built by `kernelld`.
+
+Fox's syntax tree needs more than the three type-tag slots in the original
+simple-metadata ABI. The rebuilt hosted compiler's `KernelAMD64Wide` profile
+uses sixteen slots and marks each object `linux-amd64-v2`. This moves virtual
+method slots, so do not mix the profiles in one image. `kernelld` accepts a
+uniform v1 or v2 build; the current dynamic command loader still accepts v1
+only. In a separate fresh target tree, run `build.Tool`, `streams.Tool`,
+`linker.Tool`, `files.Tool`, `ld.Tool`, and `fox.Tool` with `-p=KernelAMD64`
+replaced by `-p=KernelAMD64Wide`, then append `parser.Tool` in the same hosted
+compiler session. Keep `.Obj` and `.Sym` files in that tree's `obj/amd64/`.
+`parser.Tool` builds the existing Fox syntax tree and parser and uses a UTC
+`Clock.Get` backend for A2 dates. The native parser probe checks conditional
+source, imports, declarations, error diagnostics, and deep virtual dispatch.
 
 ## Running an active-object CLI filter
 
