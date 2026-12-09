@@ -1549,11 +1549,36 @@ MODULE
             contains 'Hello from an Active Oberon CLI object!'
             run env PATH= "$preview/aoe" Compiler.Compile "$distribution/tests/kernel/MappedSeed.Mod" \
                 "$distribution/tests/kernel/MappedCounter.Mod" \
-                "$distribution/tests/kernel/MappingProbe.Mod"
+                "$distribution/tests/kernel/MappedPeer.Mod" \
+                "$distribution/tests/kernel/MappingProbe.Mod" "$distribution/tests/kernel/RetainedProbe.Mod"
             run env PATH= "$preview/aoe" Linker.Link --executable --fileName=mapping-probe \
                 KernelArguments KernelInstances Builtins MappingProbe
-            rm obj/amd64/MappedCounter.Sym obj/amd64/MappedSeed.Sym
+            run env PATH= "$preview/aoe" Linker.Link --executable --fileName=retained-probe \
+                KernelArguments KernelInstances Builtins RetainedProbe
+            mkdir mismatch
+            (
+                cd mismatch
+                cat > MappedSeed.Mod <<'MODULE'
+MODULE MappedSeed;
+PROCEDURE Get*(): SIGNED64;
+BEGIN RETURN 40 END Get;
+END MappedSeed.
+MODULE
+                cat > MappedMismatch.Mod <<'MODULE'
+MODULE MappedMismatch;
+IMPORT MappedSeed;
+VAR value: SIGNED64;
+PROCEDURE Check*;
+BEGIN value := MappedSeed.Get() END Check;
+END MappedMismatch.
+MODULE
+                run env PATH= "$preview/aoe" Compiler.Compile MappedSeed.Mod MappedMismatch.Mod
+            )
+            cp mismatch/obj/amd64/MappedMismatch.Obj obj/amd64/
+            rm obj/amd64/MappedCounter.Sym obj/amd64/MappedPeer.Sym obj/amd64/MappedSeed.Sym
             run timeout 15 ./mapping-probe
+            run timeout 15 ./retained-probe mismatch
+            contains 'fingerprint mismatch: MappedSeed.Get'
         )
         (
             cd "$tmp/preview hosted project"
@@ -1973,6 +1998,7 @@ echo 'PASS: relocated native tools find installed objects and symbols, with proj
 echo 'PASS: opt-in preview stages native aoe and hosted aoec separately, and rejects mixed objects'
 echo 'PASS: relocated preview aoe reproduces the bare bootstrap artifacts with PATH empty'
 echo 'PASS: mapped modules initialize once, share state across checked commands, and withdraw roots on close'
+echo 'PASS: retained images share initialized imports and workers, and reject incompatible fingerprints'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

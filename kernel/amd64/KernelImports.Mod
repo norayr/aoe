@@ -9,7 +9,7 @@ CONST MaxModules* = 128;
 TYPE ModuleName = ARRAY 128 OF CHAR;
 	Order* = ARRAY MaxModules OF SIGNED32;
 	Queue* = RECORD
-		names: ARRAY MaxModules OF ModuleName; count-, prefix: SIGNED32;
+		names-: ARRAY MaxModules OF ModuleName; count-, prefix: SIGNED32;
 		loaded: ARRAY MaxModules OF BOOLEAN;
 		imports: ARRAY MaxModules, MaxModules OF UNSIGNED8; degree: Order;
 		path: ARRAY 4096 OF CHAR
@@ -107,6 +107,21 @@ BEGIN
 	END;
 	RETURN TRUE
 END Record;
+
+(* A retained import is already initialized, but its dependency edges
+   still belong to this closure (e.g. fixups to a transitive type tag). *)
+PROCEDURE Reuse*(VAR q: Queue; index: SIGNED32; CONST source: Queue; original: SIGNED32): BOOLEAN;
+VAR i,j: SIGNED32;
+BEGIN
+	ASSERT((index > 0) & (index < q.count) & ~q.loaded[index]);
+	FOR i := 0 TO source.degree[original]-1 DO
+		j := Intern(q,source.names[source.imports[original,i]]);
+		IF j < 0 THEN RETURN FALSE END;
+		q.imports[index,i] := UNSIGNED8(j)
+	END;
+	q.degree[index] := source.degree[original]; q.loaded[index] := TRUE;
+	RETURN TRUE
+END Reuse;
 
 PROCEDURE InitOrder*(CONST q: Queue; VAR order: Order): BOOLEAN;
 VAR state: Order; count, i: SIGNED32;

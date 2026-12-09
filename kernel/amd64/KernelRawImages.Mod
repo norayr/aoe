@@ -10,8 +10,14 @@ IMPORT SYSTEM, Args := KernelArguments, Names := KernelCommandNames, Roots := Ke
 (* Non-executable staging storage shared by the raw writer and plugin loader.
    Deferred patches allow forward references without reopening any input. *)
 CONST Base* = 08048000H; Slots* = 2048; MaxBytes = 262144; Page = 4096; MaxInitializers = 128;
+	#IF KERNEL_WIDE_SHELL THEN
+	MaxImages* = KernelLoadedWorkers.MaxImages;
+	#ELSE
+	MaxImages* = 64;
+	#END
 TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if absent *)
 	Entry* = RECORD base, address: ADDRESS; signature: SIGNED32 END;
+	CodeRange* = RECORD first,limit: ADDRESS END;
 	(* Zero-initialized, caller-owned handle. Keep it at the same address
 	   until Close withdraws its writable root range. Calls are serialized. *)
 	Mapping* = RECORD
@@ -112,6 +118,13 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		PROCEDURE Bound(slot: SIGNED32): BOOLEAN;
 		BEGIN RETURN (slot >= 0) & (slot < Slots) & location[slot].bound END Bound;
 
+		(* Export only local symbols after the mapping is sealed. *)
+		PROCEDURE LocalAddress*(slot: SIGNED32): ADDRESS;
+		BEGIN
+			IF (mapped = 0) OR ~Bound(slot) THEN RETURN 0 END;
+			RETURN mapped+blocks[location[slot].section].target+location[slot].offset
+		END LocalAddress;
+
 		PROCEDURE CommandSlot(slot,signature: SIGNED32): BOOLEAN;
 		VAR section: SIGNED32;
 		BEGIN
@@ -200,7 +213,11 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 
 (* Run the pending bodies before the first call, in its worker scope. An
    initializer's active object may need the first command to wake it up. *)
-PROCEDURE InvokeAt*(VAR loaded: Mapping; CONST entry: Entry; CONST operands: Args.List; VAR status: SIGNED32): BOOLEAN;
+PROCEDURE Code*(CONST loaded: Mapping; VAR range: CodeRange);
+BEGIN range.first := loaded.base; range.limit := loaded.base+loaded.codeBytes END Code;
+
+PROCEDURE InvokeIn*(VAR loaded: Mapping; CONST entry: Entry; CONST operands: Args.List;
+	CONST other: ARRAY OF CodeRange; count: SIGNED32; VAR status: SIGNED32): BOOLEAN;
 TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
 VAR i: SIGNED32; call: Run; dispatch: Command; init: Init; previous: Args.List;
 	#IF KERNEL_WIDE_SHELL THEN
@@ -208,12 +225,16 @@ VAR i: SIGNED32; call: Run; dispatch: Command; init: Init; previous: Args.List;
 	#END
 BEGIN
 	IF (loaded.base = 0) OR loaded.calling OR (entry.base # loaded.base) OR
-		(entry.address < loaded.base) OR (entry.address >= loaded.base+loaded.codeBytes) THEN RETURN FALSE END;
+		(entry.address < loaded.base) OR (entry.address >= loaded.base+loaded.codeBytes) OR
+		(count < 0) OR (count > LEN(other)) THEN RETURN FALSE END;
 	#IF KERNEL_WIDE_SHELL THEN
 	IF entry.signature = Names.Context THEN
 		context := KernelContextCall.Open(operands); IF context = NIL THEN RETURN FALSE END
 	END;
 	KernelLoadedWorkers.Open(loaded.base,loaded.base+loaded.codeBytes);
+	FOR i := 0 TO count-1 DO
+		IF ~KernelLoadedWorkers.Include(other[i].first,other[i].limit) THEN KernelLoadedWorkers.Drain; RETURN FALSE END
+	END;
 	#END
 	loaded.calling := TRUE;
 	FOR i := 0 TO loaded.pending-1 DO init := SYSTEM.VAL(Init,loaded.bodies[i]); init() END;
@@ -232,7 +253,11 @@ BEGIN
 	IF entry.signature # Names.Status THEN Args.Swap(previous) END;
 	loaded.calling := FALSE;
 	RETURN TRUE
-END InvokeAt;
+END InvokeIn;
+
+PROCEDURE InvokeAt*(VAR loaded: Mapping; CONST entry: Entry; CONST operands: Args.List; VAR status: SIGNED32): BOOLEAN;
+VAR none: ARRAY 1 OF CodeRange;
+BEGIN RETURN InvokeIn(loaded,entry,operands,none,0,status) END InvokeAt;
 
 PROCEDURE Invoke*(VAR loaded: Mapping; CONST operands: Args.List; VAR status: SIGNED32): BOOLEAN;
 BEGIN RETURN InvokeAt(loaded,loaded.entry,operands,status) END Invoke;

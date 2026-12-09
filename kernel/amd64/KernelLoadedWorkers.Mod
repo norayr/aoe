@@ -4,11 +4,13 @@ MODULE KernelLoadedWorkers;
 IMPORT SYSTEM, Instances := KernelInstances, T := KernelThreads,
 	M := KernelMutexes, IO := KernelIO, Sys := LinuxAMD64Syscalls;
 
-TYPE Worker = POINTER TO RECORD
+CONST MaxImages* = 64;
+TYPE CodeRange = RECORD first,limit: ADDRESS END;
+	Worker = POINTER TO RECORD
 	self: ADDRESS; next: Worker
 END;
 
-VAR mutex: M.Mutex; first,last: Worker; low,high: ADDRESS;
+VAR mutex: M.Mutex; first,last: Worker; ranges: ARRAY MaxImages OF CodeRange; count: SIGNED32;
 
 (* Cannot safely unwind or unmap an image after losing track of a worker.
    Fail the whole process, not just the calling thread. *)
@@ -27,24 +29,36 @@ BEGIN IF M.Unlock(mutex) # 0 THEN Abort('loaded workers: cannot release lock') E
 PROCEDURE Open*(codeStart,codeLimit: ADDRESS);
 BEGIN
 	Lock;
-	IF (low # 0) OR (first # NIL) OR (last # NIL) OR (codeStart <= 0) OR (codeLimit <= codeStart) THEN
+	IF (count # 0) OR (first # NIL) OR (last # NIL) OR (codeStart <= 0) OR (codeLimit <= codeStart) THEN
 		Abort('loaded workers: invalid image scope')
 	END;
-	low := codeStart; high := codeLimit;
+	ranges[0].first := codeStart; ranges[0].limit := codeLimit; count := 1;
 	Unlock
 END Open;
+
+(* Add resident dependency images before running any code in this scope. *)
+PROCEDURE Include*(codeStart,codeLimit: ADDRESS): BOOLEAN;
+VAR ok: BOOLEAN;
+BEGIN
+	Lock;
+	ok := (count > 0) & (count < MaxImages) & (first = NIL) & (codeStart > 0) & (codeLimit > codeStart);
+	IF ok THEN ranges[count].first := codeStart; ranges[count].limit := codeLimit; INC(count) END;
+	Unlock; RETURN ok
+END Include;
 
 (* Only the dynamic resolver binds KernelInstances.Activate to this wrapper.
    Keep both the object and the descriptor reachable until Linux reaps the
    worker. Publish under the lock after Start, so a join cannot race startup. *)
 PROCEDURE Activate*(body: T.Body; self: ADDRESS);
-VAR w: Worker; pc: ADDRESS;
+VAR w: Worker; pc: ADDRESS; i: SIGNED32;
 BEGIN
 	NEW(w);
 	IF w = NIL THEN Abort('loaded workers: cannot track worker') END;
 	w.self := self; pc := SYSTEM.VAL(ADDRESS,body);
 	Lock;
-	IF (low = 0) OR (pc < low) OR (pc >= high) OR (self = 0) THEN Abort('loaded workers: invalid worker body') END;
+	i := 0;
+	WHILE (i < count) & ((pc < ranges[i].first) OR (pc >= ranges[i].limit)) DO INC(i) END;
+	IF (i = count) OR (self = 0) THEN Abort('loaded workers: invalid worker body') END;
 	IF Instances.Start(body,self) # 0 THEN Abort('loaded workers: cannot start worker') END;
 	IF last = NIL THEN first := w ELSE last.next := w END;
 	last := w;
@@ -63,7 +77,7 @@ BEGIN
 		IF Instances.JoinAddress(w.self) # 0 THEN Abort('loaded workers: cannot join worker') END;
 		Lock; first := w.next
 	END;
-	last := NIL; low := 0; high := 0;
+	last := NIL; count := 0;
 	Unlock
 END Drain;
 

@@ -813,6 +813,15 @@ roots stay registered until close, so the caller must keep the handle at
 a stable address and must not copy it or use it concurrently. CLI dispatch
 still closes the handle after each command; this is not yet a module cache.
 
+The loader also has a session API for serial calls to trusted named commands.
+It keeps an initialized import in one mapping and resolves later imports
+against that mapping's checked symbols. Commands of a previously imported
+module use that same instance. Each call joins workers even if their bodies
+are in an earlier mapping. The session retains up to 64 images and releases
+them in reverse order when closed; there is no individual unload. This API
+is exercised by the standalone tests, not yet wired to shell dispatch or
+forked pipelines.
+
 A bare module name lists the commands declared by that object:
 
 ```sh
