@@ -1,7 +1,8 @@
 MODULE KernelShellIO;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, IO := KernelIO, Stream := KernelStreamCopy, Sys := LinuxAMD64Syscalls;
+IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, IO := KernelIO, Stream := KernelStreamCopy,
+	Paths := KernelObjectPaths, Sys := LinuxAMD64Syscalls;
 
 PROCEDURE Copy*(): SIGNED64;
 BEGIN
@@ -13,7 +14,7 @@ PROCEDURE ShowFile*(CONST args: Args.List): SIGNED64;
 VAR name: ADDRESS; fd, res, closed: SIGNED64;
 BEGIN
 	name := Args.Item(args,0); IF name = 0 THEN RETURN 0 END;
-	REPEAT fd := Sys.Call6(257,-100,name,0,0,0,0) UNTIL fd # -4;
+	fd := Paths.FindData(name,0);
 	IF fd < 0 THEN IO.ErrorLine("System.ShowFile: cannot open file"); RETURN 1 END;
 	res := Stream.Copy(SIGNED32(fd),1); closed := Sys.Call3(3,fd,0,0);
 	IF (res # 0) OR (closed # 0) THEN IO.ErrorLine("System.ShowFile: copy failed"); RETURN 1 END;

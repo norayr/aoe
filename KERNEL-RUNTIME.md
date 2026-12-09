@@ -561,6 +561,11 @@ Existing scripts can also use `Shell.Copy` to stream stdin to stdout,
 `System.ShowFile` to stream a named file, `System.Show` to display the
 original argument spelling, and `System.Ln` for a line break. Typed module
 commands still receive decoded operands, not shell quotes.
+`System.ShowFile` first uses the path as given. Bare filenames also search
+project and installation `obj/amd64/`, in that order. An existing local entry
+shadows the installed copy, even if it is a dangling symlink. In the wide
+build, `System.Time` prints current UTC in A2's `dd.mm.yyyy hh:nn:ss` format,
+and `System.Wait milliseconds` sleeps against the monotonic kernel clock.
 `Shell.Help`, `Shell.Clear` and `Shell.Version` are available as `help`,
 `clear` and `version` at the prompt. These commands do not load the hosted
 `Shell` or `System` modules. `kernelcli Shell` and `kernelcli System` list

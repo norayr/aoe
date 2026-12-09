@@ -1527,6 +1527,26 @@ MODULE
         cmp "$first/$file" "$bootstrap/$file" || fail "native generations differ: $file"
     done
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
+    run python3 - "$bootstrap/kernelcli" <<'PY'
+import datetime
+import subprocess
+import sys
+import time
+
+cli = sys.argv[1]
+before = int(time.time())
+stamp = subprocess.check_output([cli, '-c', 'System.Time | Shell.Copy'], timeout=10)
+after = int(time.time())
+if not stamp.endswith(b'\r\n'):
+    raise SystemExit(f'System.Time has no A2 line ending: {stamp!r}')
+date = datetime.datetime.strptime(stamp[:-2].decode('ascii'), '%d.%m.%Y %H:%M:%S')
+if not before <= date.replace(tzinfo=datetime.timezone.utc).timestamp() <= after:
+    raise SystemExit(f'System.Time is not current UTC: {stamp!r}')
+start = time.monotonic()
+output = subprocess.check_output([cli, 'System.DoCommands', 'System.Wait 80~System.Show done~'], timeout=10)
+if output != b'done' or time.monotonic() - start < 0.075:
+    raise SystemExit(f'System.Wait did not delay the recipe: {output!r}')
+PY
     (
         cli="$bootstrap/kernelcli"
         mkdir "$tmp/legacy recipes"
@@ -1681,6 +1701,25 @@ PY
         cp "$symbols"/obj/amd64/DeepTypes.* "$install/obj/amd64/"
         ln -s "$install/bin/amd64/kernelcli" "$tmp/native-link"
         cd "$project"
+        run env PATH= "$tmp/native-link" System.ShowFile Commands.Sym
+        cmp "$install/obj/amd64/Commands.Sym" "$tmp/output" || fail 'System.ShowFile did not find the installed symbols'
+        run env PATH= "$tmp/native-link" -c 'System.ShowFile Commands.Sym | grep.Word PROCEDURE'
+        grep -F PROCEDURE "$install/obj/amd64/Commands.Sym" | tr -d '\r' > expected
+        cmp expected "$tmp/output" || fail 'installed ShowFile and grep pipeline differs'
+        reject "$tmp/native-link" System.ShowFile ./Commands.Sym
+        contains 'cannot open file'
+        mkdir -p obj/amd64
+        printf 'project object directory\n' > obj/amd64/Commands.Sym
+        run "$tmp/native-link" System.ShowFile Commands.Sym
+        cmp obj/amd64/Commands.Sym "$tmp/output" || fail 'installed file shadowed project obj/amd64'
+        printf 'working directory\n' > Commands.Sym
+        run "$tmp/native-link" System.ShowFile Commands.Sym
+        cmp Commands.Sym "$tmp/output" || fail 'project obj/amd64 shadowed working directory'
+        rm Commands.Sym obj/amd64/Commands.Sym
+        ln -s no-such-file Commands.Sym
+        reject "$tmp/native-link" System.ShowFile Commands.Sym
+        contains 'cannot open file'
+        rm Commands.Sym
         cat > 'relocated command.Mod' <<'MODULE'
 MODULE Relocated;
 IMPORT DeepTypes, KernelIO;
@@ -1794,6 +1833,7 @@ echo 'PASS: unchanged active Hello and nested workers from loaded initializers d
 echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'
 echo 'PASS: loadable native grep matches hosted pipelines and searches files and globs without libc'
 echo 'PASS: native System.DoFile and System.DoCommands run legacy tilde recipes without reinterpreting their operators'
+echo 'PASS: native System.Time and System.Wait use the realtime and monotonic kernel clocks'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary

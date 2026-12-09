@@ -13,6 +13,7 @@ CONST Copy* = "KernelCopy.Run"; WC* = "KernelWC.Run";
 	#IF KERNEL_WIDE_SHELL THEN
 	Compile* = "Compiler.Compile"; Link* = "Linker.Link";
 	DoFile* = "System.DoFile"; DoCommands* = "System.DoCommands";
+	Time* = "System.Time"; SystemWait* = "System.Wait";
 	#END
 
 TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
@@ -56,7 +57,12 @@ BEGIN
 		#IF KERNEL_WIDE_SHELL THEN
 		IF ~Visit(DoCommands) OR ~Visit(DoFile) THEN RETURN FALSE END;
 		#END
-		RETURN Visit(Ln) & Visit(Show) & Visit(ShowFile)
+		IF ~Visit(Ln) OR ~Visit(Show) OR ~Visit(ShowFile) THEN RETURN FALSE END;
+		#IF KERNEL_WIDE_SHELL THEN
+		RETURN Visit(Time) & Visit(SystemWait)
+		#ELSE
+		RETURN TRUE
+		#END
 	END;
 	RETURN TRUE
 END Walk;

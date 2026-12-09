@@ -5,7 +5,7 @@ MODULE Clock;
 
 IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 
-CONST ClockGettime = 228; Realtime = 0; Monotonic = 1;
+CONST ClockGettime = 228; ClockNanosleep = 230; Realtime = 0; Monotonic = 1; TimerAbsTime = 1;
 	SecondsPerDay = 86400; DaysPerCycle = 146097;
 	FirstSecond = -2208988800; LastSecond = 253402300799;
 	Epoch2000 = 10957; (* days from 1970-01-01 to 2000-01-01 *)
@@ -63,5 +63,19 @@ BEGIN
 	IF Sys.Call3(ClockGettime,Monotonic,ADDRESS OF now,0) # 0 THEN HALT(112) END;
 	RETURN now.sec*1000 + now.nsec DIV 1000000
 END MonotonicMillis;
+
+(* System.Wait accepts positive SIGNED32 milliseconds. Wait against an
+   absolute monotonic deadline so retries after signals don't extend it. *)
+PROCEDURE SleepMillis*(milliseconds: SIGNED32): SIGNED64;
+VAR deadline: Timespec; result: SIGNED64;
+BEGIN
+	IF milliseconds <= 0 THEN RETURN 0 END;
+	result := Sys.Call3(ClockGettime,Monotonic,ADDRESS OF deadline,0);
+	IF result # 0 THEN RETURN result END;
+	INC(deadline.nsec,SIGNED64(milliseconds)*1000000);
+	INC(deadline.sec,deadline.nsec DIV 1000000000); deadline.nsec := deadline.nsec MOD 1000000000;
+	REPEAT result := Sys.Call6(ClockNanosleep,Monotonic,TimerAbsTime,ADDRESS OF deadline,0,0,0) UNTIL result # -4;
+	RETURN result
+END SleepMillis;
 
 END Clock.

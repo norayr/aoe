@@ -4,7 +4,7 @@ MODULE KernelCLI;
 IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Cmd := KernelCommandLine, Shell := KernelShellSession, KernelObjectPaths,
 	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls
 	#IF KERNEL_WIDE_SHELL THEN
-	, KernelCompileCommand, KernelLinkCommand
+	, KernelCompileCommand, KernelLinkCommand, KernelSystemClock
 	#END
 	;
 
@@ -39,7 +39,9 @@ BEGIN
 	END;
 	#IF KERNEL_WIDE_SHELL THEN
 	IF Args.Matches(name,B.Compile) THEN RETURN KernelCompileCommand.Run(operands)
-	ELSIF Args.Matches(name,B.Link) THEN RETURN KernelLinkCommand.Run(operands) END;
+	ELSIF Args.Matches(name,B.Link) THEN RETURN KernelLinkCommand.Run(operands)
+	ELSIF Args.Matches(name,B.Time) THEN RETURN KernelSystemClock.Time()
+	ELSIF Args.Matches(name,B.SystemWait) THEN RETURN KernelSystemClock.Wait(operands) END;
 	#END
 	IF Args.Matches(name, "--modules") THEN
 		IF operands.count # 0 THEN KernelIO.ErrorLine("kernelcli: --modules takes no operands"); RETURN 2 END;

@@ -70,4 +70,26 @@ BEGIN
 	RETURN OpenInstalled(local+Length(Names.Directory),flags)
 END Find;
 
+(* System.ShowFile accepts user paths as given. Only a bare filename may
+   fall back to the project's or installation's object directory. *)
+PROCEDURE FindData*(name: ADDRESS; flags: SIGNED64): SIGNED64;
+VAR local: Path; fd: SIGNED64; i,n: SIGNED32; ch: CHAR;
+BEGIN
+	fd := Open(name,flags);
+	IF fd # -2 THEN RETURN fd END;
+	COPY(Names.Directory,local); n := 0;
+	WHILE local[n] # 0X DO INC(n) END;
+	i := 0;
+	LOOP
+		IF n = LEN(local) THEN RETURN -36 END;
+		SYSTEM.GET(name+i,ch);
+		IF ch = '/' THEN RETURN fd END;
+		local[n] := ch;
+		IF ch = 0X THEN EXIT END;
+		INC(n); INC(i)
+	END;
+	IF (i = 0) OR Shadow(name) THEN RETURN fd END;
+	RETURN Find(ADDRESS OF local[0],flags)
+END FindData;
+
 END KernelObjectPaths.
