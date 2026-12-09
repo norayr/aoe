@@ -288,7 +288,11 @@ either rename. The map is renamed first, so a failed final executable rename
 can leave the new map alongside the old executable. Without
 `--path`, an installed tool also searches its own `obj/amd64/` for missing
 modules; an explicit `--path` confines the entire link to that directory. It
-accepts `--silent`, and `--executable` enables execute bits. Inputs are module
+accepts `--silent`, and `--executable` enables execute bits. `--useAll` (`-a`)
+keeps every section; `--linkRoot=PREFIX` adds matching sections from the loaded
+objects to the default entry and initialization roots. `--strict` (`-s`)
+resolves references after each named module and its imports, so implicit
+runtime providers must appear before the roots that need them. Inputs are module
 names, not filenames. Unsupported options (including other output
 formats) fail rather than being ignored. Unlike the standalone command,
 the shell command prints a success message unless `--silent` is given.

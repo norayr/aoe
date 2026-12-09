@@ -46,6 +46,9 @@ BEGIN
 		IF ~Args.MatchesPrefix(word,'-') THEN EXIT END;
 		IF Args.Matches(word,'--executable') THEN options.executable := TRUE
 		ELSIF Args.Matches(word,'--silent') THEN silent := TRUE
+		ELSIF Args.Matches(word,'--useAll') OR Args.Matches(word,'-a') THEN options.useAll := TRUE
+		ELSIF Args.Matches(word,'--strict') OR Args.Matches(word,'-s') THEN options.strict := TRUE
+		ELSIF Args.Matches(word,'-as') OR Args.Matches(word,'-sa') THEN options.useAll := TRUE; options.strict := TRUE
 		ELSIF Args.Matches(word,'-p=Linux64') OR Args.Matches(word,'--platform=Linux64') OR
 			Args.Matches(word,'--fileFormat=ELF64') OR Args.Matches(word,'--extension=.Obj') THEN
 			(* Already selected by the kernel backend. *)
@@ -58,6 +61,8 @@ BEGIN
 			IF ~L.ReadWord(word+14,options.logName) THEN RETURN Bad('Linker.Link: invalid link map filename') END
 		ELSIF Args.MatchesPrefix(word,'--displacement=') THEN
 			IF ~Displacement(word+15,options.base) THEN RETURN Bad('Linker.Link: invalid ELF64 displacement') END
+		ELSIF Args.MatchesPrefix(word,'--linkRoot=') THEN
+			IF ~L.ReadWord(word+11,options.linkRoot) THEN RETURN Bad('Linker.Link: invalid section prefix') END
 		ELSE RETURN Bad('Linker.Link: unsupported option (expected Linux64 ELF64)')
 		END;
 		Args.SkipFirst(modules)

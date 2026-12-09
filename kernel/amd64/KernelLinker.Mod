@@ -8,12 +8,15 @@ IMPORT SYSTEM, Args := KernelArguments, BitSets, Diagnostics, L := GenericLinker
 CONST Base = 08048000H; MaxDepth = 128;
 TYPE Name = ARRAY 128 OF CHAR;
 	Path* = ARRAY 4096 OF CHAR;
-	Options* = RECORD directory*,output*,logName*: Path; base*: SIGNED64; executable*,searchInstalled*: BOOLEAN END;
+	Options* = RECORD
+		directory*,output*,logName*: Path; linkRoot*: O.SectionName; base*: SIGNED64;
+		executable*,searchInstalled*,useAll*,strict*: BOOLEAN
+	END;
 
 PROCEDURE Defaults*(VAR options: Options);
 BEGIN
-	options.directory := 'obj/amd64/'; options.output := ''; options.logName := ''; options.base := Base;
-	options.executable := TRUE; options.searchInstalled := TRUE
+	options.directory := 'obj/amd64/'; options.output := ''; options.logName := ''; options.linkRoot := ''; options.base := Base;
+	options.executable := TRUE; options.searchInstalled := TRUE; options.useAll := FALSE; options.strict := FALSE
 END Defaults;
 
 TYPE Image = OBJECT (L.Arrangement)
@@ -176,7 +179,7 @@ END Load;
 PROCEDURE Prepare(CONST options: Options; CONST modules: Args.List; messages: Diagnostics.Diagnostics;
 	VAR output,map: Out.Output): SIGNED32;
 VAR image: Image; linker: Loader; table: L.HashTableSegmentedName; log: FS.Writer;
-	visiting,done: L.Block; module: Name; i,status: SIGNED64; mode: UNSIGNED32;
+	visiting,done: L.Block; module: Name; i,status: SIGNED64; mode: UNSIGNED32; use: SET;
 BEGIN
 	IF messages = NIL THEN RETURN 1 END;
 	IF (options.base <= 0) OR (options.base > MAX(SIGNED32)) OR (options.base MOD ELF.Page # 0) THEN
@@ -192,13 +195,18 @@ BEGIN
 	END;
 	NEW(image,options.base); NEW(table,32); NEW(visiting); NEW(done);
 	IF (image = NIL) OR (table = NIL) OR (visiting = NIL) OR (done = NIL) THEN RETURN 1 END;
-	NEW(linker,messages,log,L.UseInitCode,image,image);
+	IF options.useAll THEN use := L.UseAll ELSE use := L.UseInitCode END;
+	NEW(linker,messages,log,use,image,image);
 	IF linker = NIL THEN RETURN 1 END;
+	linker.SetLinkRoot(options.linkRoot);
 	FOR i := 0 TO modules.count-1 DO
 		IF ~ReadWord(Args.Item(modules,i),module) OR ~Identifier(module) THEN
 			linker.Error('input','invalid module name'); RETURN 2
 		END;
 		Load(linker,table,visiting,done,options,module,0);
+		(* Like A2 Linker.Link, check only after each explicit root's
+		   import closure has been entered, not after each dependency. *)
+		IF options.strict & ~linker.error THEN linker.Resolve END;
 		IF linker.error THEN RETURN 1 END
 	END;
 	linker.Link;

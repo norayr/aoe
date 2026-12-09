@@ -1875,6 +1875,48 @@ TOOL
             cmp 'linked program.map' '../hosted map/linked program.map' || fail 'failed link replaced the map'
             [ -z "$(find . -name '.aoe-output-*' -print)" ] || fail 'failed link left staged files'
         )
+        (
+            cd 'hosted map'
+            run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 "--path=\"$bootstrap/obj/amd64/\"" \
+                --useAll --strict --fileName=all --executable KernelStart
+            run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 "--path=\"$bootstrap/obj/amd64/\"" \
+                '--linkRoot="KernelStart.@KernelABI"' --fileName=selected --executable KernelStart
+        )
+        (
+            cd 'native map'
+            run "$cli" Linker.Link "--path=$bootstrap/obj/amd64" -as --fileName=all --logFileName=all.log --executable KernelStart
+            run "$cli" Linker.Link "--path=$bootstrap/obj/amd64" --linkRoot=KernelStart.@KernelABI \
+                --fileName=selected --logFileName=selected.log --executable KernelStart
+            for name in all selected; do
+                cmp "$name" "../hosted map/$name" || fail "native $name selection emitted a different ELF"
+                cmp "$name.log" "../hosted map/$name.log" || fail "native $name selection emitted a different map"
+                run "./$name"
+                contains 'aoe on the Linux kernel'
+            done
+            grep -Fq 'data KernelStart.@KernelABI.linux-amd64-v2' selected.log || fail 'explicit section prefix was not retained'
+            grep -Fq 'KernelMain.@KernelABI.linux-amd64-v2:unused' selected.log || fail 'section prefix kept a nonmatching section'
+            grep -Fq 'data KernelMain.@KernelABI.linux-amd64-v2' all.log || fail '--useAll did not retain an unused section'
+        )
+        mkdir -p 'strict project/obj/amd64'
+        (
+            cd 'strict project'
+            ln -s "$bootstrap"/obj/amd64/*.Obj obj/amd64/
+            cp "$bootstrap/obj/amd64/LinuxAMD64Syscalls.Sym" obj/amd64/
+            run "$cli" Compiler.Compile "$distribution/tests/kernel/LinkSelection.Mod"
+            run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ \
+                --strict --fileName=strict --executable KernelInstances LinkSelection
+            run "$cli" Linker.Link -s --fileName=native --executable KernelInstances LinkSelection
+            cmp native strict || fail 'strict ELF differs from hosted output'
+            run ./native
+            reject "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 --path=obj/amd64/ \
+                --strict --fileName=strict --executable LinkSelection KernelInstances
+            contains 'KernelInstances.NewObject in LinkSelection.@CodeSections: error: unresolved'
+            reject "$cli" Linker.Link --strict --fileName=native --executable LinkSelection KernelInstances
+            contains 'KernelInstances.NewObject in LinkSelection.@CodeSections: error: unresolved'
+            cmp native strict || fail 'strict failure replaced a previous ELF'
+            run "$cli" Linker.Link --fileName=late --executable LinkSelection KernelInstances
+            run ./late
+        )
         reject "$tmp/static/kernel/amd64/kernelcli" WideCommand.Run
         contains 'incompatible kernel ABI marker'
         if grep -Fq 'wide command initialized' "$tmp/output"; then fail 'v1 shell initialized a v2 module'; fi
@@ -1902,6 +1944,7 @@ echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell al
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
 echo 'PASS: native link maps and custom ELF64 displacement match hosted output and reject colliding paths'
+echo 'PASS: native ELF64 section selection and strict root ordering match the hosted linker'
 echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
 echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
 echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'
