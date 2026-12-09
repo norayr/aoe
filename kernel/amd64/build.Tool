@@ -3,6 +3,9 @@
 # Bootstrap the hosted ELF64 linker from source with the installed compiler.
 Compiler.Compile -p=Unix64 ../../source/LinuxAMD64ELF.Mod
 Compiler.Compile -p=Unix64 ../../source/Linker.Mod
+# Compile the target Builtins before any implicit Fox calls to it. Otherwise
+# an installed bootstrap can use its own Builtins.Sym while a bare one cannot.
+Compiler.Compile -p=KernelAMD64 ../../source/AMD64.Builtins.Mod
 Compiler.Compile -p=KernelAMD64 ../../source/LinuxAMD64Syscalls.Mod
 Compiler.Compile -p=KernelAMD64 KernelArguments.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandNames.Mod

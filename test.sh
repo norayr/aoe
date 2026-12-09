@@ -1554,6 +1554,17 @@ MODULE
             run "$preview/aoec" Hello.Run
             contains 'Hello from an Active Oberon CLI object!'
         )
+        next="$tmp/wide/preview rebuild/amd64"
+        mkdir -p "$next"
+        cp "$distribution"/kernel/amd64/*.Mod "$distribution"/kernel/amd64/*.Tool "$next/"
+        (
+            cd "$next"
+            run env PATH= /bin/sh "$distribution/kernel/amd64/selfhost.sh" --shell "$preview/aoe"
+        )
+        for file in kernelcli kernelcc kernelld; do
+            cmp "$bootstrap/$file" "$next/$file" || fail "installed bootstrap generated a different $file"
+        done
+        diff -qr "$bootstrap/obj/amd64" "$next/obj/amd64" || fail 'installed bootstrap generated different objects or symbols'
         mkdir -p "$tmp/bad-wide/obj/amd64"
         cp "$bootstrap/kernelcli" "$bootstrap/kernelcc" "$bootstrap/kernelld" "$tmp/bad-wide/"
         cp "$bootstrap"/obj/amd64/* "$tmp/bad-wide/obj/amd64/"
@@ -1953,6 +1964,7 @@ echo 'PASS: native System.DoFile and System.DoCommands run legacy tilde recipes 
 echo 'PASS: native System.Time and System.Wait use the realtime and monotonic kernel clocks'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 echo 'PASS: opt-in preview stages native aoe and hosted aoec separately, and rejects mixed objects'
+echo 'PASS: relocated preview aoe reproduces the bare bootstrap artifacts with PATH empty'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

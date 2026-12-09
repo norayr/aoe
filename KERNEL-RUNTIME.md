@@ -377,13 +377,15 @@ The script uses the kernel compile lines of the same recipes, then builds
 The standalone mode links a new `kernelld` and uses it to link `kernelcc`
 and `kernelcli`. The `--shell` mode instead sends the recipes to one wide
 shell, whose `Compiler.Compile` and `Linker.Link` commands build all outputs.
-No external compiler or linker runs in that mode.
+No external compiler or linker runs in that mode. `build.Tool` compiles the
+target `Builtins` first so implicit Fox fixups use the local fingerprints
+whether the bootstrap is a bare executable or an installed `aoe`.
 The wide shell exposes `Compiler.Compile` in scripts, at the prompt, and on
 argv. Its loader accepts v2 objects and rejects v1 before initialization. It
 binds the resident allocator, object monitor hooks, and scoped worker activation.
 The test suite checks hosted
-object and symbol parity on a fixture, compares the standalone and shell-only
-native generations byte for byte, and compiles and runs a v2 module from
+object and symbol parity on a fixture, compares the standalone, bare-shell,
+and relocated-preview builds byte for byte, and runs a v2 module from
 one shell script. The shipped `aoe` has not switched over.
 
 ## Running an active-object CLI filter
