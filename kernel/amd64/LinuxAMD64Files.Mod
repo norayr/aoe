@@ -6,7 +6,7 @@ IMPORT SYSTEM, Sys := LinuxAMD64Syscalls;
 CONST ReadOnly* = 0; ReadWrite* = 2; Create* = 40H; Exclusive* = 80H; Truncate* = 200H;
 	NonBlocking* = 800H; Directory* = 10000H; CloseOnExec* = 80000H; PathOnly* = 200000H;
 	Interrupted = -4; Invalid = -22; AtCwd = -100;
-	Openat = 257; Mkdirat = 258; Unlinkat = 263; Renameat = 264;
+	Openat = 257; Mkdirat = 258; Fstatat = 262; Unlinkat = 263; Renameat = 264;
 	CloseFd = 3; Fstat = 5; Pread = 17; Pwrite = 18;
 	Regular = 8;
 
@@ -60,16 +60,29 @@ END RenameAt;
 PROCEDURE Close*(fd: SIGNED32): SIGNED64;
 BEGIN RETURN Sys.Call3(CloseFd,fd,0,0) END Close;
 
+PROCEDURE DecodeStat(CONST raw: RawStat; VAR status: Status);
+BEGIN
+	status.device := raw.dev; status.inode := raw.ino; status.mode := raw.mode;
+	status.bytes := raw.size; status.modified := raw.mtime; status.modifiedNanos := raw.mtimeNanos
+END DecodeStat;
+
 PROCEDURE Stat*(fd: SIGNED32; VAR status: Status): SIGNED64;
 VAR raw: RawStat; result: SIGNED64;
 BEGIN
 	REPEAT result := Sys.Call3(Fstat,fd,ADDRESS OF raw,0) UNTIL result # Interrupted;
-	IF result = 0 THEN
-		status.device := raw.dev; status.inode := raw.ino; status.mode := raw.mode;
-		status.bytes := raw.size; status.modified := raw.mtime; status.modifiedNanos := raw.mtimeNanos
-	END;
+	IF result = 0 THEN DecodeStat(raw,status) END;
 	RETURN result
 END Stat;
+
+PROCEDURE StatEntry*(dir: SIGNED32; CONST name: ARRAY OF CHAR; VAR status: Status): SIGNED64;
+CONST NoFollow = 100H;
+VAR raw: RawStat; result: SIGNED64;
+BEGIN
+	IF ~ValidName(name) THEN RETURN Invalid END;
+	REPEAT result := Sys.Call6(Fstatat,dir,ADDRESS OF name[0],ADDRESS OF raw,NoFollow,0,0) UNTIL result # Interrupted;
+	IF result = 0 THEN DecodeStat(raw,status) END;
+	RETURN result
+END StatEntry;
 
 PROCEDURE IsRegular*(CONST status: Status): BOOLEAN;
 BEGIN RETURN status.mode DIV 1000H MOD 16 = Regular END IsRegular;

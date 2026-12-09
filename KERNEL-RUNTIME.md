@@ -278,11 +278,18 @@ amd64 ELF subset, also exposed as `Linker.Link` in the wide shell:
     --executable '--fileName=next shell' KernelArguments KernelInstances KernelCLI
 ```
 
-The command defaults to ELF64, `obj/amd64/`, and output `oberon`. Without
+The command defaults to ELF64, `obj/amd64/`, image base `08048000H`, and output
+`oberon`. `--displacement` accepts a positive page-aligned address within
+`SIGNED32` as decimal, Oberon hexadecimal (`018000000H`), or `0x` hexadecimal.
+`--logFileName` requests the A2 link map; unlike the hosted command there is
+no default map. The map and executable must name distinct destinations,
+including when their parent paths are aliases. Both are fully staged before
+either rename. The map is renamed first, so a failed final executable rename
+can leave the new map alongside the old executable. Without
 `--path`, an installed tool also searches its own `obj/amd64/` for missing
 modules; an explicit `--path` confines the entire link to that directory. It
 accepts `--silent`, and `--executable` enables execute bits. Inputs are module
-names, not filenames. Unsupported options (including link logs and other output
+names, not filenames. Unsupported options (including other output
 formats) fail rather than being ignored. Unlike the standalone command,
 the shell command prints a success message unless `--silent` is given.
 

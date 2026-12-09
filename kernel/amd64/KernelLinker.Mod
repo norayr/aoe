@@ -8,19 +8,19 @@ IMPORT SYSTEM, Args := KernelArguments, BitSets, Diagnostics, L := GenericLinker
 CONST Base = 08048000H; MaxDepth = 128;
 TYPE Name = ARRAY 128 OF CHAR;
 	Path* = ARRAY 4096 OF CHAR;
-	Options* = RECORD directory*,output*: Path; executable*,searchInstalled*: BOOLEAN END;
+	Options* = RECORD directory*,output*,logName*: Path; base*: SIGNED64; executable*,searchInstalled*: BOOLEAN END;
 
 PROCEDURE Defaults*(VAR options: Options);
 BEGIN
-	options.directory := 'obj/amd64/'; options.output := '';
+	options.directory := 'obj/amd64/'; options.output := ''; options.logName := ''; options.base := Base;
 	options.executable := TRUE; options.searchInstalled := TRUE
 END Defaults;
 
 TYPE Image = OBJECT (L.Arrangement)
-	VAR bits: BitSets.BitSet; layout: ELF.Layout;
+	VAR bits: BitSets.BitSet; layout: ELF.Layout; base: SIGNED64;
 
-	PROCEDURE & Init;
-	BEGIN NEW(bits,0); ELF.Init(layout,Base) END Init;
+	PROCEDURE & Init(base: SIGNED64);
+	BEGIN SELF.base := base; NEW(bits,0); ELF.Init(layout,base) END Init;
 
 	PROCEDURE Preallocate*(CONST section: O.Section);
 	BEGIN ELF.Preallocate(layout,section) END Preallocate;
@@ -33,26 +33,18 @@ TYPE Image = OBJECT (L.Arrangement)
 		bytes := section.bits.GetSize();
 		IF at*8+bytes > bits.GetSize() THEN bits.Resize(at*8+bytes) END;
 		BitSets.CopyBits(section.bits,0,bits,at*8,bytes);
-		RETURN Base+at
+		RETURN base+at
 	END Allocate;
 
 	PROCEDURE Patch*(pos,value: L.Address; offset,bits,unit: O.Bits);
-	BEGIN SELF.bits.SetBits((pos-Base)*unit+offset,bits,value) END Patch;
+	BEGIN SELF.bits.SetBits((pos-base)*unit+offset,bits,value) END Patch;
 
-	PROCEDURE Save(CONST path: Path; executable: BOOLEAN; linker: L.Linker): BOOLEAN;
-	VAR output: Out.Output; writer: FS.Writer; status: SIGNED64; mode: UNSIGNED32;
+	PROCEDURE Write(fd: SIGNED32): BOOLEAN;
+	VAR writer: FS.Writer;
 	BEGIN
-		IF layout.entry = 0 THEN linker.Error(path,'missing opening procedure'); RETURN FALSE END;
-		IF executable THEN mode := 1EDH ELSE mode := 1B6H END; (* 0755 or 0666, filtered by umask *)
-		IF Out.Begin(output,path,mode) # 0 THEN linker.Error(path,'cannot create output'); RETURN FALSE END;
-		NEW(writer,Out.Descriptor(output),0);
-		IF writer # NIL THEN ELF.Write(layout,bits,writer); writer.Update END;
-		IF (writer = NIL) OR (writer.res # S.Ok) THEN
-			status := Out.Abort(output); linker.Error(path,'cannot write output'); RETURN FALSE
-		END;
-		IF Out.Commit(output) # 0 THEN linker.Error(path,'cannot publish output'); RETURN FALSE END;
-		RETURN TRUE
-	END Save;
+		NEW(writer,fd,0); IF writer = NIL THEN RETURN FALSE END;
+		ELF.Write(layout,bits,writer); writer.Update; RETURN writer.res = S.Ok
+	END Write;
 END Image;
 
 (* Parse trusted FoxOFB v8 inputs using the native A2 reader. The marker is
@@ -171,6 +163,7 @@ BEGIN
 				INC(i)
 			END;
 			IF ~linker.error THEN
+				linker.Information(module,'processing');
 				reader.SetPos(0); linker.Expect(key[0]); L.Load(reader,linker);
 				IF ~linker.error & ~linker.tagged THEN linker.Error(path,'missing kernel ABI marker') END;
 				IF ~linker.error THEN linker.EnterBlocks; table.Put(key,done) END
@@ -180,13 +173,26 @@ BEGIN
 	status := F.Close(SIGNED32(fd))
 END Load;
 
-PROCEDURE Link*(CONST options: Options; CONST modules: Args.List; messages: Diagnostics.Diagnostics): SIGNED32;
-VAR image: Image; linker: Loader; table: L.HashTableSegmentedName;
-	visiting,done: L.Block; module: Name; i: SIGNED64;
+PROCEDURE Prepare(CONST options: Options; CONST modules: Args.List; messages: Diagnostics.Diagnostics;
+	VAR output,map: Out.Output): SIGNED32;
+VAR image: Image; linker: Loader; table: L.HashTableSegmentedName; log: FS.Writer;
+	visiting,done: L.Block; module: Name; i,status: SIGNED64; mode: UNSIGNED32;
 BEGIN
-	NEW(image); NEW(table,32); NEW(visiting); NEW(done);
-	IF (image = NIL) OR (messages = NIL) OR (table = NIL) OR (visiting = NIL) OR (done = NIL) THEN RETURN 1 END;
-	NEW(linker,messages,NIL,L.UseInitCode,image,image);
+	IF messages = NIL THEN RETURN 1 END;
+	IF (options.base <= 0) OR (options.base > MAX(SIGNED32)) OR (options.base MOD ELF.Page # 0) THEN
+		messages.Error('ELF64',S.Invalid,'expected a page-aligned positive image base within SIGNED32'); RETURN 1
+	END;
+	log := NIL;
+	IF options.logName # '' THEN
+		IF (Out.Begin(map,options.logName,1B6H) # 0) OR (Out.CheckDestination(map) # 0) THEN
+			messages.Error(options.logName,S.Invalid,'cannot prepare link map'); RETURN 1
+		END;
+		NEW(log,Out.Descriptor(map),0);
+		IF log = NIL THEN messages.Error(options.logName,S.Invalid,'cannot allocate link map writer'); RETURN 1 END
+	END;
+	NEW(image,options.base); NEW(table,32); NEW(visiting); NEW(done);
+	IF (image = NIL) OR (table = NIL) OR (visiting = NIL) OR (done = NIL) THEN RETURN 1 END;
+	NEW(linker,messages,log,L.UseInitCode,image,image);
 	IF linker = NIL THEN RETURN 1 END;
 	FOR i := 0 TO modules.count-1 DO
 		IF ~ReadWord(Args.Item(modules,i),module) OR ~Identifier(module) THEN
@@ -196,8 +202,44 @@ BEGIN
 		IF linker.error THEN RETURN 1 END
 	END;
 	linker.Link;
-	IF linker.error OR ~image.Save(options.output,options.executable,linker) THEN RETURN 1 END;
+	IF linker.error THEN RETURN 1 END;
+	IF image.layout.entry = 0 THEN linker.Error(options.output,'missing opening procedure'); RETURN 1 END;
+	IF options.executable THEN mode := 1EDH ELSE mode := 1B6H END; (* filtered by umask *)
+	IF (Out.Begin(output,options.output,mode) # 0) OR (Out.CheckDestination(output) # 0) THEN
+		linker.Error(options.output,'cannot prepare output'); RETURN 1
+	END;
+	IF log # NIL THEN
+		status := Out.SameDestination(output,map);
+		IF status > 0 THEN linker.Error(options.output,'link map and executable have the same destination'); RETURN 1 END;
+		IF status < 0 THEN linker.Error(options.output,'cannot compare output destinations'); RETURN 1 END
+	END;
+	IF ~image.Write(Out.Descriptor(output)) THEN linker.Error(options.output,'cannot write output'); RETURN 1 END;
+	IF log # NIL THEN
+		log.String('code displacement 0'); log.Hex(options.base,-8); log.String('H'); log.Ln;
+		log.String(options.output); log.String(':written '); log.Int(image.bits.GetSize(),0);
+		log.String(' bits (= '); log.Int(image.bits.GetSize() DIV 8,0); log.String(' units).'); log.Ln;
+		log.Update;
+		IF log.res # S.Ok THEN linker.Error(options.logName,'cannot write link map'); RETURN 1 END
+	END;
 	RETURN 0
+END Prepare;
+
+PROCEDURE Link*(CONST options: Options; CONST modules: Args.List; messages: Diagnostics.Diagnostics): SIGNED32;
+VAR output,map: Out.Output; result: SIGNED32; ignored: SIGNED64;
+BEGIN
+	result := Prepare(options,modules,messages,output,map);
+	IF result = 0 THEN
+		(* Publish the executable last. Linux cannot rename both names as
+		   one transaction: an ELF rename failure may leave the new map. *)
+		IF (Out.Descriptor(map) >= 0) & (Out.Commit(map) # 0) THEN
+			messages.Error(options.logName,S.Invalid,'cannot publish link map'); result := 1
+		ELSIF Out.Commit(output) # 0 THEN
+			messages.Error(options.output,S.Invalid,'cannot publish output'); result := 1
+		END
+	END;
+	IF Out.Descriptor(map) >= 0 THEN ignored := Out.Abort(map) END;
+	IF Out.Descriptor(output) >= 0 THEN ignored := Out.Abort(output) END;
+	RETURN result
 END Link;
 
 END KernelLinker.

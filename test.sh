@@ -1837,6 +1837,44 @@ TOOL
         reject "$cli" Linker.Link '--fileName=relinked shell' Missing
         contains 'cannot open object'
         cmp 'relinked shell' "$cli" || fail 'failed Linker.Link changed the executable'
+        mkdir 'hosted map' 'native map'
+        (
+            cd 'hosted map'
+            run "$rebuilt" Linker.Link -p=Linux64 --fileFormat=ELF64 "--path=\"$bootstrap/obj/amd64/\"" \
+                --displacement=018000000H --executable '--fileName="linked program"' \
+                '--logFileName="linked program.map"' LinuxAMD64Syscalls KernelMain KernelStart
+        )
+        (
+            cd 'native map'
+            run "$cli" Linker.Link -p=Linux64 --fileFormat=ELF64 "--path=$bootstrap/obj/amd64" \
+                --displacement=0x18000000 --executable '--fileName=linked program' \
+                '--logFileName=linked program.map' LinuxAMD64Syscalls KernelMain KernelStart
+            contains 'Link successful. Written files: linked program, linked program.map'
+            cmp 'linked program' '../hosted map/linked program' || fail 'native ELF differs at custom displacement'
+            cmp 'linked program.map' '../hosted map/linked program.map' || fail 'native map differs from hosted map'
+            run './linked program'
+            contains 'aoe on the Linux kernel'
+            reject "$cli" Linker.Link --displacement=018000001H '--fileName=linked program' '--logFileName=linked program.map' KernelStart
+            contains 'page-aligned positive image base'
+            reject "$cli" Linker.Link --displacement=2147483648 '--fileName=linked program' '--logFileName=linked program.map' KernelStart
+            contains 'invalid ELF64 displacement'
+            reject "$cli" Linker.Link '--fileName=linked program' '--logFileName=linked program.map' Missing
+            contains 'cannot open object'
+            ln -s . 'same directory'
+            reject "$cli" Linker.Link "--path=$bootstrap/obj/amd64" '--fileName=linked program' \
+                '--logFileName=same directory/linked program' LinuxAMD64Syscalls KernelMain KernelStart
+            contains 'same destination'
+            mkdir blocked
+            reject "$cli" Linker.Link "--path=$bootstrap/obj/amd64" '--fileName=linked program' \
+                --logFileName=blocked LinuxAMD64Syscalls KernelMain KernelStart
+            contains 'cannot prepare link map'
+            reject "$cli" Linker.Link "--path=$bootstrap/obj/amd64" --fileName=blocked \
+                '--logFileName=linked program.map' LinuxAMD64Syscalls KernelMain KernelStart
+            contains 'cannot prepare output'
+            cmp 'linked program' '../hosted map/linked program' || fail 'failed link replaced the executable'
+            cmp 'linked program.map' '../hosted map/linked program.map' || fail 'failed link replaced the map'
+            [ -z "$(find . -name '.aoe-output-*' -print)" ] || fail 'failed link left staged files'
+        )
         reject "$tmp/static/kernel/amd64/kernelcli" WideCommand.Run
         contains 'incompatible kernel ABI marker'
         if grep -Fq 'wide command initialized' "$tmp/output"; then fail 'v1 shell initialized a v2 module'; fi
@@ -1863,6 +1901,7 @@ echo 'PASS: native Fox semantic checking, textual symbol export and import, and 
 echo 'PASS: freestanding Fox AMD64 output matches hosted output; a wide shell alone rebuilds the native tools byte for byte'
 echo 'PASS: wide kernel shell compiles, lists, and runs its own modules, and rejects the other ABI'
 echo 'PASS: wide kernel shell relinks itself through Linker.Link and preserves failed outputs'
+echo 'PASS: native link maps and custom ELF64 displacement match hosted output and reject colliding paths'
 echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline streams and exit status'
 echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
 echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'

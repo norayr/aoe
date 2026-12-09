@@ -82,6 +82,31 @@ END Begin;
 PROCEDURE Descriptor*(CONST out: Output): SIGNED32;
 BEGIN IF out.active THEN RETURN out.fd END; RETURN -1 END Descriptor;
 
+(* Compare rename destinations, not file contents. A symlink or hard link
+   at either leaf is replaced, not followed; aliases of a parent matter. *)
+PROCEDURE SameDestination*(CONST left,right: Output): SIGNED64;
+VAR a,b: F.Status; status: SIGNED64;
+BEGIN
+	IF ~left.active OR ~right.active THEN RETURN Invalid END;
+	IF left.name # right.name THEN RETURN 0 END;
+	status := F.Stat(left.dir,a); IF status # 0 THEN RETURN status END;
+	status := F.Stat(right.dir,b); IF status # 0 THEN RETURN status END;
+	IF (a.device = b.device) & (a.inode = b.inode) THEN RETURN 1 ELSE RETURN 0 END
+END SameDestination;
+
+(* Check before committing either member of a multi-output operation. A
+   concurrent rename can still invalidate this check before Commit. *)
+PROCEDURE CheckDestination*(CONST out: Output): SIGNED64;
+VAR info: F.Status; status: SIGNED64; kind: UNSIGNED32;
+BEGIN
+	IF ~out.active THEN RETURN Invalid END;
+	status := F.StatEntry(out.dir,out.name,info);
+	IF status = -2 THEN RETURN 0 END;
+	IF status # 0 THEN RETURN status END;
+	kind := info.mode DIV 1000H MOD 16;
+	IF (kind = 8) OR (kind = 10) THEN RETURN 0 ELSE RETURN Invalid END
+END CheckDestination;
+
 PROCEDURE Finish(VAR out: Output; publish: BOOLEAN): SIGNED64;
 VAR result,cleanup: SIGNED64;
 BEGIN
