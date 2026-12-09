@@ -60,6 +60,23 @@ This recompiles every included source and replaces the runner using the
 distribution's own Oberon compiler and linker. To keep a previous installation,
 copy the distribution into another directory and run the same command there.
 
+## Trying the freestanding preview
+
+After [building a wide kernel shell](KERNEL-RUNTIME.md#building-and-rebuilding-the-kernel-compiler),
+stage it beside the hosted runner in a **new** directory:
+
+```sh
+sh kernel/amd64/stage-preview.sh /path/to/wide/kernel/amd64 . /path/to/aoe-preview
+/path/to/aoe-preview/aoe System.Time
+/path/to/aoe-preview/aoec System.Time
+```
+
+The preview's `aoe` uses `obj/amd64/`; `aoec` resolves to the hosted ELF beside
+its own `hosted/obj/amd64/`. Both work after moving the preview. Use separate
+project build directories for the two ABIs. The staging script checks the
+native ELFs and kernel object markers; it does not change the checkout's
+runner, replace an installation, or install anything on `PATH`.
+
 ## Tests
 
 ```sh

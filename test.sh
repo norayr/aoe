@@ -1527,6 +1527,41 @@ MODULE
         cmp "$first/$file" "$bootstrap/$file" || fail "native generations differ: $file"
     done
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
+    (
+        preview="$tmp/preview staging"
+        stager="$distribution/kernel/amd64/stage-preview.sh"
+        run sh "$stager" "$bootstrap" "$distribution" "$preview"
+        reject sh "$stager" "$bootstrap" "$distribution" "$preview"
+        contains 'destination already exists'
+        mv "$preview" "$tmp/moved preview"
+        preview="$tmp/moved preview"
+        cmp "$bootstrap/kernelcli" "$preview/bin/amd64/aoe" || fail 'preview did not stage native aoe'
+        cmp "$runner" "$preview/hosted/bin/amd64/aoec" || fail 'preview did not preserve hosted aoec'
+        run env LC_ALL=C readelf -lWd "$preview/bin/amd64/aoe"
+        if grep -Eq 'INTERP|DYNAMIC|NEEDED' "$tmp/output"; then fail 'preview aoe needs dynamic loading'; fi
+        run env LC_ALL=C readelf -lW "$preview/hosted/bin/amd64/aoec"
+        contains INTERP
+        mkdir "$tmp/preview native project" "$tmp/preview hosted project"
+        (
+            cd "$tmp/preview native project"
+            run env PATH= "$preview/aoe" Compiler.Compile "$distribution/examples/Hello.Mod"
+            run env PATH= "$preview/aoe" Hello.Run
+            contains 'Hello from an Active Oberon CLI object!'
+        )
+        (
+            cd "$tmp/preview hosted project"
+            run "$preview/aoec" Compiler.Compile "$distribution/examples/Hello.Mod"
+            run "$preview/aoec" Hello.Run
+            contains 'Hello from an Active Oberon CLI object!'
+        )
+        mkdir -p "$tmp/bad-wide/obj/amd64"
+        cp "$bootstrap/kernelcli" "$bootstrap/kernelcc" "$bootstrap/kernelld" "$tmp/bad-wide/"
+        cp "$bootstrap"/obj/amd64/* "$tmp/bad-wide/obj/amd64/"
+        cp "$tmp/static/kernel/amd64/obj/amd64/KernelArguments.Obj" "$tmp/bad-wide/obj/amd64/"
+        reject sh "$stager" "$tmp/bad-wide" "$distribution" "$tmp/rejected preview"
+        contains 'does not declare the wide kernel ABI'
+        [ ! -e "$tmp/rejected preview" ] || fail 'mixed-ABI preview wrote a destination'
+    )
     run python3 - "$bootstrap/kernelcli" <<'PY'
 import datetime
 import subprocess
@@ -1835,6 +1870,7 @@ echo 'PASS: loadable native grep matches hosted pipelines and searches files and
 echo 'PASS: native System.DoFile and System.DoCommands run legacy tilde recipes without reinterpreting their operators'
 echo 'PASS: native System.Time and System.Wait use the realtime and monotonic kernel clocks'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
+echo 'PASS: opt-in preview stages native aoe and hosted aoec separately, and rejects mixed objects'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
