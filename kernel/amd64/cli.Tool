@@ -21,6 +21,7 @@ Compiler.Compile -p=KernelAMD64 KernelCommandLine.Mod
 Compiler.Compile -p=KernelAMD64 KernelPipeline.Mod
 Compiler.Compile -p=KernelAMD64 KernelJobs.Mod
 Compiler.Compile -p=KernelAMD64 KernelShellFiles.Mod
+Compiler.Compile -p=KernelAMD64 KernelLegacyRecipes.Mod
 Compiler.Compile -p=KernelAMD64 KernelAliases.Mod
 Compiler.Compile -p=KernelAMD64 KernelShellSession.Mod
 Compiler.Compile -p=KernelAMD64 KernelPathCompletion.Mod

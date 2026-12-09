@@ -533,6 +533,15 @@ stdin. Blank lines and lines beginning with `#` after whitespace are ignored.
 Nested scripts share jobs and aliases; a failure stops that script, and
 `exit` inside a script returns to its caller. Script nesting is limited to 16.
 
+For legacy A2 recipes, the wide shell also supports `System.DoFile file.Tool`
+and `System.DoCommands 'System.Show hello~ System.Ln~'`. Tildes separate
+commands; an empty segment ends the recipe. A leading `#` line and nested
+`(* ... *)` comments are ignored. Shell operators inside the recipe are
+ordinary text, so `System.Show <html>~` prints `<html>`. Redirection on the
+outer recipe command still applies to all of its output. These two commands
+can be alias targets but cannot be piped or backgrounded. Use `Shell.Source`
+instead for line-based scripts with pipes or per-command redirections.
+
 At startup, `kernelcli` reads a local `Shell.Alias` if present. `loadalias`
 accepts both `name=command` and `alias name=command` lines. `savealias`
 explicitly replaces its destination with the current definitions. Either

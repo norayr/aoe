@@ -91,7 +91,7 @@ TYPE
 			IF n = 0 THEN Remove(ADDRESS OF name[0]); RETURN 0 END;
 			IF ~Cmd.Parse(ADDRESS OF value[0],parsed) THEN RETURN 2 END;
 			IF (parsed.count # 1) OR parsed.background OR (parsed.stages[0].files.input # 0) OR (parsed.stages[0].files.output # 0) OR
-				Cmd.Stateful(parsed.stages[0].name) OR Args.Matches(parsed.stages[0].name,"") THEN
+				(Cmd.Stateful(parsed.stages[0].name) & ~Cmd.IsLegacy(parsed.stages[0].name)) OR Args.Matches(parsed.stages[0].name,"") THEN
 				IO.ErrorLine("kernelcli: aliases replace command words, not operators or session commands"); RETURN 2
 			END;
 			slot := Find(ADDRESS OF name[0]);

@@ -19,20 +19,28 @@ END Open;
 PROCEDURE Close*(CONST r: Reader): BOOLEAN;
 BEGIN RETURN Sys.Call3(3,r.fd,0,0) = 0 END Close;
 
+(* 1 = byte (including NUL), 0 = EOF, -1 = I/O error. *)
+PROCEDURE Byte*(VAR r: Reader; VAR ch: CHAR): SIGNED32;
+VAR n: SIGNED64;
+BEGIN
+	IF r.pos = r.used THEN
+		n := IO.Read(SIGNED32(r.fd),r.buffer);
+		IF n < 0 THEN RETURN -1 ELSIF n = 0 THEN RETURN 0 END;
+		r.pos := 0; r.used := SIGNED32(n)
+	END;
+	ch := r.buffer[r.pos]; INC(r.pos); RETURN 1
+END Byte;
+
 (* 1 = line, 0 = EOF, -1 = I/O error, -2 = invalid line. Files have a
    descriptor separate from command stdin and may safely be read ahead. *)
 PROCEDURE Line*(VAR r: Reader; VAR line: ARRAY OF CHAR): SIGNED32;
-VAR len: SIGNED32; n: SIGNED64; ch: CHAR;
+VAR len,state: SIGNED32; ch: CHAR;
 BEGIN
 	len := 0;
 	LOOP
-		IF r.pos = r.used THEN
-			n := IO.Read(SIGNED32(r.fd),r.buffer);
-			IF n < 0 THEN RETURN -1 END;
-			IF n = 0 THEN IF len = 0 THEN RETURN 0 END; EXIT END;
-			r.pos := 0; r.used := SIGNED32(n)
-		END;
-		ch := r.buffer[r.pos]; INC(r.pos);
+		state := Byte(r,ch);
+		IF state < 0 THEN RETURN state END;
+		IF state = 0 THEN IF len = 0 THEN RETURN 0 END; EXIT END;
 		IF ~r.skipLF OR (ch # 0AX) THEN
 			r.skipLF := ch = 0DX;
 			IF (ch = 0AX) OR (ch = 0DX) THEN EXIT END;

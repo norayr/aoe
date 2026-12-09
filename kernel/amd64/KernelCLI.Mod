@@ -32,7 +32,8 @@ BEGIN
 		(KernelIO.WriteLine(1, "       kernelcli -c 'command [operands]'") # 0) THEN RETURN 1 END;
 		#IF KERNEL_WIDE_SHELL THEN
 		IF (KernelIO.WriteLine(1, "       kernelcli Compiler.Compile [Fox options] source.Mod ...") # 0) OR
-			(KernelIO.WriteLine(1, "       kernelcli Linker.Link --fileFormat=ELF64 --executable --fileName=OUTPUT MODULE ...") # 0) THEN RETURN 1 END;
+			(KernelIO.WriteLine(1, "       kernelcli Linker.Link --fileFormat=ELF64 --executable --fileName=OUTPUT MODULE ...") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli System.DoFile recipe.Tool   (runs tilde-delimited commands)") # 0) THEN RETURN 1 END;
 		#END
 		RETURN 0
 	END;

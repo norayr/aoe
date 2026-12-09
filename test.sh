@@ -1529,6 +1529,47 @@ MODULE
     diff -qr "$first/obj/amd64" "$bootstrap/obj/amd64" || fail 'native generations produced different objects or symbols'
     (
         cli="$bootstrap/kernelcli"
+        mkdir "$tmp/legacy recipes"
+        cd "$tmp/legacy recipes"
+        recipe='System.Show <html>  | literal & punctuation~ System.Show; done~ System.Ln~ (* ~ (* nested *) *) ~ System.Show should-not-run~'
+        run "$runner" System.DoCommands "$recipe"
+        cp "$tmp/output" hosted
+        run "$cli" System.DoCommands "$recipe"
+        cmp hosted "$tmp/output" || fail 'legacy System.DoCommands differs from the hosted recipe'
+        printf 'System.Show "quoted <body>"~ System.Ln~' > 'inner recipe.Tool'
+        {
+            printf '#!/unused\r\n'
+            printf '%s\r\n' '(* note ~ (* nested ~ *) *)' 'System.DoFile "inner recipe.Tool"~'
+            printf '%s\n' 'System.Show final  line~ System.Ln'
+        } > 'outer recipe.Tool'
+        run "$runner" System.DoFile '"outer recipe.Tool"'
+        cp "$tmp/output" hosted
+        run "$cli" System.DoFile 'outer recipe.Tool'
+        cmp hosted "$tmp/output" || fail 'legacy System.DoFile differs from the hosted recipe'
+        printf 'alias execute=System.DoFile\nexecute "outer recipe.Tool" > "recipe output"\nSystem.Show afterwards\n' > shell.Tool
+        run "$cli" Shell.Source shell.Tool
+        cmp hosted 'recipe output' || fail 'legacy recipe redirection did not cover nested commands'
+        printf ' afterwards' > expected
+        cmp expected "$tmp/output" || fail 'legacy recipe did not restore output'
+        printf 'alias execute=System.DoFile\nexecute "outer recipe.Tool" | Shell.Copy\n' > bad-pipeline.Tool
+        if "$cli" Shell.Source bad-pipeline.Tool > "$tmp/output" 2>&1; then fail 'piped a legacy recipe alias'; fi
+        contains 'session commands cannot be piped or backgrounded'
+        cat > LegacyBuilt.Mod <<'MODULE'
+MODULE LegacyBuilt;
+PROCEDURE Run*;
+END Run;
+END LegacyBuilt.
+MODULE
+        run "$cli" System.DoCommands 'Compiler.Compile LegacyBuilt.Mod~ LegacyBuilt.Run~'
+        contains 'LegacyBuilt done.'
+        reject "$cli" System.DoCommands 'Compiler.Compile no-such-source.Mod~ System.Show should-not-run~'
+        if grep -Fq 'should-not-run' "$tmp/output"; then fail 'legacy recipe continued after failed compile'; fi
+        printf 'System.Show broken (* unclosed comment' > broken.Tool
+        if "$cli" System.DoFile broken.Tool > "$tmp/output" 2>&1; then fail 'accepted malformed recipe'; fi
+        contains 'malformed or overlong recipe command'
+    )
+    (
+        cli="$bootstrap/kernelcli"
         mkdir -p "$tmp/native-grep/obj/amd64"
         cd "$tmp/native-grep"
         printf 'Alpha\r\nbeta\nALPHA\romega' > 'grep input.txt'
@@ -1752,6 +1793,7 @@ echo 'PASS: binary-only Commands.Context dispatch, decoded arguments, pipeline s
 echo 'PASS: unchanged active Hello and nested workers from loaded initializers drain before unload'
 echo 'PASS: module-level EXCLUSIVE and AWAIT in a binary-only loaded command'
 echo 'PASS: loadable native grep matches hosted pipelines and searches files and globs without libc'
+echo 'PASS: native System.DoFile and System.DoCommands run legacy tilde recipes without reinterpreting their operators'
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary

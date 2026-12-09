@@ -12,6 +12,7 @@ CONST Copy* = "KernelCopy.Run"; WC* = "KernelWC.Run";
 	Alias* = "Shell.Alias"; Unalias* = "Shell.Unalias"; LoadAliases* = "Shell.LoadAliases"; SaveAliases* = "Shell.SaveAliases";
 	#IF KERNEL_WIDE_SHELL THEN
 	Compile* = "Compiler.Compile"; Link* = "Linker.Link";
+	DoFile* = "System.DoFile"; DoCommands* = "System.DoCommands";
 	#END
 
 TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
@@ -51,7 +52,11 @@ BEGIN
 	ELSIF Args.Matches(module,"Shell") THEN
 		RETURN Visit(Alias) & Visit(ShellClear) & Visit(ShellCopy) & Visit(ShellHelp) & Visit(LoadAliases) &
 			Visit(RunFile) & Visit(SaveAliases) & Visit(Source) & Visit(Start) & Visit(Unalias) & Visit(ShellVersion) & Visit(Wait)
-	ELSIF Args.Matches(module,"System") THEN RETURN Visit(Ln) & Visit(Show) & Visit(ShowFile)
+	ELSIF Args.Matches(module,"System") THEN
+		#IF KERNEL_WIDE_SHELL THEN
+		IF ~Visit(DoCommands) OR ~Visit(DoFile) THEN RETURN FALSE END;
+		#END
+		RETURN Visit(Ln) & Visit(Show) & Visit(ShowFile)
 	END;
 	RETURN TRUE
 END Walk;

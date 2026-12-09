@@ -39,15 +39,24 @@ BEGIN RETURN Args.Matches(name,"loadalias") OR Args.Matches(name,B.LoadAliases) 
 PROCEDURE IsSave*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN Args.Matches(name,"savealias") OR Args.Matches(name,B.SaveAliases) END IsSave;
 
+PROCEDURE IsLegacy*(name: ADDRESS): BOOLEAN;
+BEGIN
+	#IF KERNEL_WIDE_SHELL THEN
+	RETURN Args.Matches(name,B.DoFile) OR Args.Matches(name,B.DoCommands)
+	#ELSE
+	RETURN FALSE
+	#END
+END IsLegacy;
+
 PROCEDURE Stateful*(name: ADDRESS): BOOLEAN;
 BEGIN RETURN IsExit(name) OR IsWait(name) OR IsSource(name) OR IsBatch(name) OR IsRunFile(name) OR
-	IsAlias(name) OR IsUnalias(name) OR IsLoad(name) OR IsSave(name)
+	IsAlias(name) OR IsUnalias(name) OR IsLoad(name) OR IsSave(name) OR IsLegacy(name)
 END Stateful;
 
 (* Parse one pipeline, optionally ending in &; each stage borrows storage.
    Keep both the original word spelling and the decoded value. Outside
    quotes, blanks delimit words. Never dispatch a partial or truncated line. *)
-PROCEDURE Parse*(line: ADDRESS; VAR storage: Storage): BOOLEAN;
+PROCEDURE ParseMode(line: ADDRESS; legacy: BOOLEAN; VAR storage: Storage): BOOLEAN;
 VAR at, out, count, start, first, rawStart, rawOut, i: SIGNED32; quote, ch, pending, peek: CHAR; files: R.Files;
 	PROCEDURE Finish(): BOOLEAN;
 	VAR j: SIGNED32;
@@ -89,10 +98,12 @@ BEGIN
 		SYSTEM.GET(line+at, ch);
 		IF ch = 0X THEN EXIT END;
 		IF at >= LEN(storage.text)-1 THEN KernelIO.ErrorLine("kernelcli: command too long"); RETURN FALSE END;
-		IF (ch = 0AX) OR (ch = 0DX) THEN KernelIO.ErrorLine("kernelcli: expected a single line"); RETURN FALSE END;
+		IF ~legacy & ((ch = 0AX) OR (ch = 0DX)) THEN KernelIO.ErrorLine("kernelcli: expected a single line"); RETURN FALSE END;
 		IF storage.background THEN
 			IF (ch # ' ') & (ch # 09X) THEN KernelIO.ErrorLine("kernelcli: expected end of line after &"); RETURN FALSE END
-		ELSIF (quote = 0X) & ((ch = ' ') OR (ch = 09X) OR (ch = '<') OR (ch = '>') OR (ch = '|') OR (ch = '&')) THEN
+		ELSIF (quote = 0X) & ((ch = ' ') OR (ch = 09X) OR
+			(legacy & ((ch = 0DX) OR (ch = 0AX) OR ((ch = ';') & (count = 0)))) OR
+			(~legacy & ((ch = '<') OR (ch = '>') OR (ch = '|') OR (ch = '&')))) THEN
 			IF ~Finish() THEN RETURN FALSE END;
 			IF ch = '|' THEN IF ~EndStage(TRUE) THEN RETURN FALSE END
 			ELSIF ch = '&' THEN storage.background := TRUE
@@ -114,7 +125,7 @@ BEGIN
 			IF start < 0 THEN start := out; rawStart := at END;
 			IF (quote # 0X) & (ch = quote) THEN quote := 0X
 			ELSIF (quote = 0X) & ((ch = 22X) OR (ch = 27X)) THEN quote := ch
-			ELSIF (quote = 0X) & (ch = ';') THEN
+			ELSIF ~legacy & (quote = 0X) & (ch = ';') THEN
 				KernelIO.ErrorLine("kernelcli: unsupported command operator"); RETURN FALSE
 			ELSE storage.text[out] := ch; INC(out) END
 		END;
@@ -129,6 +140,12 @@ BEGIN
 		END
 	END;
 	RETURN TRUE
-END Parse;
+END ParseMode;
+
+PROCEDURE Parse*(line: ADDRESS; VAR storage: Storage): BOOLEAN;
+BEGIN RETURN ParseMode(line,FALSE,storage) END Parse;
+
+PROCEDURE ParseLegacy*(line: ADDRESS; VAR storage: Storage): BOOLEAN;
+BEGIN RETURN ParseMode(line,TRUE,storage) END ParseLegacy;
 
 END KernelCommandLine.

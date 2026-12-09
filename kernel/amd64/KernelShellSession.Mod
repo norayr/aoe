@@ -2,7 +2,11 @@ MODULE KernelShellSession;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases, Files := KernelShellFiles,
-	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls
+	#IF KERNEL_WIDE_SHELL THEN
+	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames
+	#END
+	;
 
 CONST MaxDepth = 16;
 TYPE Session* = RECORD
@@ -129,10 +133,58 @@ BEGIN
 	RETURN result
 END Nested;
 
+#IF KERNEL_WIDE_SHELL THEN
+PROCEDURE LegacyCommand(VAR s: Session; dispatch: Pipeline.Dispatch; CONST stage: Cmd.Stage): SIGNED64;
+VAR recipe: Legacy.Reader; plan: Cmd.Storage; saved: Redir.Saved; line: ARRAY 4096 OF CHAR;
+	result: SIGNED64; state,i,n: SIGNED32; path: ADDRESS; sep: CHAR; show,opened: BOOLEAN;
+BEGIN
+	IF s.depth = MaxDepth THEN IO.ErrorLine("kernelcli: recipe nesting limit exceeded"); RETURN 2 END;
+	IF ~Redir.Begin(stage.files,saved) THEN RETURN 1 END;
+	INC(s.depth); result := 0;
+	IF Args.Matches(stage.name,B.DoFile) THEN
+		path := Args.Item(stage.args,0);
+		IF (stage.args.count # 1) OR Args.Matches(path,"") THEN
+			IO.ErrorLine("System.DoFile: expected one filename"); result := 2
+		ELSIF ~Legacy.Open(recipe,path) THEN IO.ErrorLine("System.DoFile: cannot open recipe"); result := 1
+		END;
+		opened := result = 0
+	ELSE Legacy.Arguments(recipe,stage.args); opened := TRUE
+	END;
+	LOOP
+		IF result # 0 THEN EXIT END;
+		state := Legacy.Next(recipe,line);
+		IF state <= 0 THEN
+			IF state = -1 THEN IO.ErrorLine("kernelcli: cannot read recipe"); result := 1
+			ELSIF state = -2 THEN IO.ErrorLine("kernelcli: malformed or overlong recipe command"); result := 2 END;
+			EXIT
+		END;
+		(* System.Show consumes the exact argument tail rather than words.
+		   Even unmatched quotes and shell punctuation are literal here. *)
+		i := 0; WHILE (line[i] > ' ') & (line[i] # ';') DO INC(i) END;
+		sep := line[i]; line[i] := 0X; show := Args.Matches(ADDRESS OF line[0],B.Show); line[i] := sep;
+		IF show THEN
+			IF sep # 0X THEN INC(i) END;
+			n := i; WHILE line[n] # 0X DO INC(n) END;
+			IF IO.WriteRange(1,line,i,n-i) # 0 THEN result := 1 END
+		ELSIF ~Cmd.ParseLegacy(ADDRESS OF line[0],plan) THEN result := 2
+		ELSIF Cmd.IsLegacy(plan.stages[0].name) THEN result := LegacyCommand(s,dispatch,plan.stages[0])
+		ELSE result := Pipeline.Invoke(dispatch,plan.stages[0])
+		END
+	END;
+	IF opened & ~Legacy.Close(recipe) & (result = 0) THEN result := 1 END;
+	DEC(s.depth);
+	IF ~Redir.Restore(saved) THEN IO.ErrorLine("kernelcli: cannot restore recipe descriptors"); RETURN 1 END;
+	RETURN result
+END LegacyCommand;
+#END
+
 PROCEDURE Control(VAR s: Session; dispatch: Pipeline.Dispatch; CONST stage: Cmd.Stage; tail: ADDRESS; VAR quit: BOOLEAN): SIGNED64;
 VAR name,part: ADDRESS; i,j: SIGNED64; n: SIGNED32; text: ARRAY 4096 OF CHAR; ch: CHAR;
 BEGIN
 	name := stage.name;
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Cmd.IsLegacy(name) THEN RETURN LegacyCommand(s,dispatch,stage) END;
+	#END
 	IF Cmd.IsWait(name) THEN RETURN Jobs.WaitCommand(s.jobs,stage) END;
 	IF Cmd.IsBatch(name) OR Cmd.IsRunFile(name) THEN RETURN Nested(s,dispatch,stage) END;
 	IF (stage.files.input # 0) OR (stage.files.output # 0) THEN
@@ -171,11 +223,12 @@ BEGIN
 	stage.files.input := 0; stage.files.output := 0; stage.files.append := FALSE;
 	IF Cmd.Stateful(name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
 	IF (s.aliases # NIL) & ~s.aliases.ExpandOne(stage,words) THEN RETURN 2 END;
+	IF Cmd.IsLegacy(stage.name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
 	RETURN Pipeline.Invoke(dispatch,stage)
 END Invoke;
 
 PROCEDURE Execute*(VAR s: Session; dispatch: Pipeline.Dispatch; line: ADDRESS; direct: BOOLEAN; VAR quit: BOOLEAN): SIGNED64;
-VAR plan: Cmd.Storage; words: Aliases.Words; name, start: ADDRESS; ch: CHAR;
+VAR plan: Cmd.Storage; words: Aliases.Words; name, start: ADDRESS; ch: CHAR; i: SIGNED32;
 BEGIN
 	quit := FALSE;
 	start := line; SYSTEM.GET(line,ch); WHILE (ch = ' ') OR (ch = 09X) DO INC(line); SYSTEM.GET(line,ch) END;
@@ -190,6 +243,14 @@ BEGIN
 		RETURN Control(s,dispatch,plan.stages[0],line,quit)
 	END;
 	IF (s.aliases # NIL) & ~s.aliases.Expand(plan,words) THEN RETURN 2 END;
+	FOR i := 0 TO plan.count-1 DO
+		IF Cmd.IsLegacy(plan.stages[i].name) THEN
+			IF plan.background OR (plan.count # 1) THEN
+				IO.ErrorLine("kernelcli: session commands cannot be piped or backgrounded"); RETURN 2
+			END;
+			RETURN Control(s,dispatch,plan.stages[i],0,quit)
+		END
+	END;
 	IF direct & ~plan.background & (plan.count = 1) THEN RETURN Pipeline.Invoke(dispatch,plan.stages[0]) END;
 	IF plan.background THEN RETURN Jobs.Start(s.jobs,dispatch,plan) END;
 	RETURN Pipeline.Run(dispatch,plan)
