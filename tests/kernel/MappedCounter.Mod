@@ -1,7 +1,7 @@
 MODULE MappedCounter;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Args := KernelArguments;
+IMPORT Args := KernelArguments, Commands, MappedSeed;
 
 TYPE Worker = OBJECT
 	VAR ready,done: BOOLEAN;
@@ -25,7 +25,19 @@ BEGIN
 	INC(counter); RETURN counter
 END Next;
 
+PROCEDURE Add*(amount: SIGNED32);
+BEGIN INC(counter,amount) END Add;
+
+PROCEDURE Increment*;
+BEGIN Add(1) END Increment;
+
+PROCEDURE Expect*(context: Commands.Context);
+VAR expected: SIGNED32;
 BEGIN
-	IF Args.CurrentItem(0) = 0 THEN counter := 40 END;
+	IF ~context.arg.GetInteger(expected,FALSE) OR (counter # expected) THEN context.result := Commands.NoMatch END
+END Expect;
+
+BEGIN
+	IF Args.CurrentItem(0) = 0 THEN counter := MappedSeed.Get() END;
 	NEW(worker)
 END MappedCounter.

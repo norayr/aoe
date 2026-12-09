@@ -1,16 +1,22 @@
 MODULE KernelSymbolCheck;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
+IMPORT SYSTEM, H := KernelObjectHeaders, S := KernelObjectSections, Args := KernelArguments,
 	I := KernelRawImages, Imports := KernelImports, Exports := KernelRuntimeExports, Names := KernelCommandNames,
 	Paths := KernelObjectPaths, KernelIO, Sys := LinuxAMD64Syscalls;
 
 CONST Separator = 1FX; Slots = I.Slots;
 TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 END;
+	Command = POINTER TO RECORD
+		name: Names.Identifier; slot, signature: SIGNED32; entry: I.Entry; next: Command
+	END;
+	(* Like Mapping, this handle is caller-owned and must not move or be copied. *)
+	ModuleImage* = RECORD map: I.Mapping; commands: Command END;
 	Table = OBJECT
 	VAR entries: ARRAY Slots OF Entry; strings: ARRAY 65536 OF CHAR; used: SIGNED32;
 		strict, tagged, command: BOOLEAN;
 		pluginSlot, signature: SIGNED32; init: I.Initializer; target: Names.Target;
+		commands: Command;
 		runImage: I.Image; (* only Run may bind resident symbols *)
 		(* Segment separators cannot collide with bytes in a segment: JoinName
 		   rejects control characters. Keep a literal '.' in a segment intact. *)
@@ -46,7 +52,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Error;
 
 		PROCEDURE Symbol(kind: SIGNED32; CONST h: H.Header; CONST name: H.Name; fp: SIGNED64): SIGNED32;
-		VAR key: ARRAY 1024 OF CHAR; slot, entryKind: SIGNED32; address: ADDRESS; offered: SIGNED64; implicit: BOOLEAN;
+		VAR key: ARRAY 1024 OF CHAR; slot: SIGNED32; address: ADDRESS; offered: SIGNED64; implicit: BOOLEAN;
 		BEGIN
 			IF strict & ~S.CheckMarker(kind,h,name,tagged) THEN
 				KernelIO.ErrorLine("incompatible kernel ABI marker"); RETURN -1
@@ -67,9 +73,8 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 				ELSIF H.SegmentIs(h,name[1],"@BodyStub") THEN init.stub := slot END
 			END;
 			IF (runImage # NIL) & (kind = S.CodeAlias) & H.SegmentIs(h,name[0],target.module) &
-				H.SegmentIs(h,name[1],target.proc) & (name[2] = -1) & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
-				entryKind := Names.Match(target,fp,S.ContextCommands);
-				IF entryKind # Names.NoEntry THEN pluginSlot := slot; signature := entryKind END
+				(name[1] >= 0) & (name[2] = -1) & (h.offers.count = 1) & (h.offers.entry[0][0] = name[0]) THEN
+				IF ~RememberCommand(h,name,fp,slot) THEN RETURN -1 END
 			END;
 			IF kind = S.Reference THEN
 				IF fp # 0 THEN
@@ -82,6 +87,26 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 			END;
 			RETURN slot
 		END Symbol;
+
+		PROCEDURE RememberCommand(CONST h: H.Header; CONST name: H.Name; fp: SIGNED64; slot: SIGNED32): BOOLEAN;
+		VAR text: ARRAY 256 OF CHAR; candidate: Names.Target; kind: SIGNED32; command: Command;
+		BEGIN
+			IF target.proc[0] # 0X THEN
+				IF H.SegmentIs(h,name[1],target.proc) THEN
+					kind := Names.Match(target,fp,S.ContextCommands);
+					IF kind # Names.NoEntry THEN pluginSlot := slot; signature := kind END
+				END
+			ELSIF H.Format(h,name,text) & Names.Parse(ADDRESS OF text[0],candidate) THEN
+				kind := Names.Match(candidate,fp,S.ContextCommands);
+				IF kind # Names.NoEntry THEN
+					NEW(command); IF command = NIL THEN KernelIO.ErrorLine('cannot allocate command entry'); RETURN FALSE END;
+					command.name := candidate.proc; command.slot := slot; command.signature := kind;
+					command.next := commands; commands := command;
+					pluginSlot := slot; signature := kind
+				END
+			END;
+			RETURN TRUE
+		END RememberCommand;
 
 		PROCEDURE Complete(): BOOLEAN;
 		VAR i: SIGNED32;
@@ -97,9 +122,9 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 	END Table;
 
 PROCEDURE Process(CONST args: Args.List; image: I.Image; bind: BOOLEAN; CONST target: Names.Target;
-	VAR loaded: I.Mapping; VAR operands: Args.List): SIGNED64;
+	VAR loaded: I.Mapping; VAR operands: Args.List; VAR commands: Command): SIGNED64;
 VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed: SIGNED64;
-	ok, strict, discover: BOOLEAN; q: Imports.Queue; path: ADDRESS;
+	ok, strict, discover: BOOLEAN; q: Imports.Queue; path: ADDRESS; command: Command;
 	index, expected, n: SIGNED32; order: Imports.Order;
 	initializers, sorted: ARRAY Imports.MaxModules OF I.Initializer;
 BEGIN
@@ -156,7 +181,8 @@ BEGIN
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF bind THEN
 		IF table.pluginSlot < 0 THEN
-			IF target.module[0] # 0X THEN
+			IF (target.module[0] # 0X) & (target.proc[0] = 0X) THEN KernelIO.ErrorLine('module has no supported commands')
+			ELSIF target.module[0] # 0X THEN
 				IF S.ContextCommands THEN KernelIO.ErrorLine("expected an exported command: no parameters, Commands.Context, or KernelArguments.List")
 				ELSE KernelIO.ErrorLine("expected exported command without parameters or with (CONST args: KernelArguments.List): SIGNED32")
 				END
@@ -167,6 +193,14 @@ BEGIN
 		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
 		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
 		IF ~image.Map(table.pluginSlot,sorted,q.count,table.signature,loaded) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+		command := table.commands;
+		WHILE command # NIL DO
+			IF ~image.Select(loaded,command.slot,command.signature,command.entry) THEN
+				ok := I.Close(loaded); KernelIO.ErrorLine('cannot bind command entry'); RETURN 1
+			END;
+			command := command.next
+		END;
+		commands := table.commands;
 		RETURN 0
 	END;
 	IF (image # NIL) & ~image.Write() THEN KernelIO.ErrorLine("relocation out of range or image write failed"); RETURN 1 END;
@@ -174,8 +208,8 @@ BEGIN
 END Process;
 
 PROCEDURE Files(CONST args: Args.List; image: I.Image): SIGNED64;
-VAR target: Names.Target; loaded: I.Mapping; operands: Args.List;
-BEGIN target.module[0] := 0X; RETURN Process(args,image,FALSE,target,loaded,operands) END Files;
+VAR target: Names.Target; loaded: I.Mapping; operands: Args.List; unused: Command;
+BEGIN target.module[0] := 0X; RETURN Process(args,image,FALSE,target,loaded,operands,unused) END Files;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
 BEGIN RETURN Files(args,NIL) END Check;
@@ -193,27 +227,54 @@ BEGIN
 END RunOnce;
 
 PROCEDURE Run*(CONST args: Args.List): SIGNED64;
-VAR image: I.Image; target: Names.Target; loaded: I.Mapping; operands: Args.List; result: SIGNED64;
+VAR image: I.Image; target: Names.Target; loaded: I.Mapping; operands: Args.List; result: SIGNED64; unused: Command;
 BEGIN
 	NEW(image); IF image = NIL THEN RETURN 1 END;
-	target.module[0] := 0X; result := Process(args,image,TRUE,target,loaded,operands);
+	target.module[0] := 0X; result := Process(args,image,TRUE,target,loaded,operands,unused);
 	IF result # 0 THEN RETURN result END;
 	RETURN RunOnce(loaded,operands)
 END Run;
 
 (* Bind one named command and its dependency closure without running code. *)
-PROCEDURE Bind*(CONST name: Names.Target; VAR loaded: I.Mapping): SIGNED64;
+PROCEDURE Bind(CONST name: Names.Target; VAR loaded: I.Mapping; VAR commands: Command): SIGNED64;
 VAR image: I.Image; args,unused: Args.List;
 BEGIN
-	IF (name.module[0] = 0X) OR (name.proc[0] = 0X) THEN RETURN 2 END;
+	IF name.module[0] = 0X THEN RETURN 2 END;
 	NEW(image); IF image = NIL THEN RETURN 1 END;
-	Args.Slice(-1,args); RETURN Process(args,image,TRUE,name,loaded,unused)
+	Args.Slice(-1,args); RETURN Process(args,image,TRUE,name,loaded,unused,commands)
 END Bind;
 
-PROCEDURE Dispatch*(CONST name: Names.Target; CONST operands: Args.List): SIGNED64;
-VAR loaded: I.Mapping; result: SIGNED64;
+(* Select all supported command aliases from the requested module, not
+   its imports, while reading the same checked bytes as the relocator. *)
+PROCEDURE BindModule*(CONST name: Names.Target; VAR loaded: ModuleImage): SIGNED64;
 BEGIN
-	result := Bind(name,loaded); IF result # 0 THEN RETURN result END;
+	IF (name.proc[0] # 0X) OR (loaded.commands # NIL) THEN RETURN 2 END;
+	RETURN Bind(name,loaded.map,loaded.commands)
+END BindModule;
+
+PROCEDURE Invoke*(VAR loaded: ModuleImage; CONST name: Names.Identifier; CONST operands: Args.List;
+	VAR status: SIGNED32): BOOLEAN;
+VAR command: Command;
+BEGIN
+	command := loaded.commands;
+	WHILE command # NIL DO
+		IF Args.Matches(ADDRESS OF command.name[0],name) THEN RETURN I.InvokeAt(loaded.map,command.entry,operands,status) END;
+		command := command.next
+	END;
+	RETURN FALSE
+END Invoke;
+
+PROCEDURE Close*(VAR loaded: ModuleImage): BOOLEAN;
+BEGIN
+	IF ~I.Close(loaded.map) THEN RETURN FALSE END;
+	loaded.commands := NIL; RETURN TRUE
+END Close;
+
+PROCEDURE Dispatch*(CONST name: Names.Target; CONST operands: Args.List): SIGNED64;
+VAR loaded: I.Mapping; result: SIGNED64; unused: Command;
+BEGIN
+	IF name.proc[0] = 0X THEN RETURN 2 END;
+	result := Bind(name,loaded,unused); IF result # 0 THEN RETURN result END;
 	RETURN RunOnce(loaded,operands)
 END Dispatch;
 
