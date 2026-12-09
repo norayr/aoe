@@ -803,6 +803,14 @@ previous view before unloading. Commands must not retain the context or
 modify or retain the borrowed strings. For example, compile `../../examples/commands/PlainEcho.Mod`
 after `Echo.Mod` and run `./kernelcli PlainEcho.Run 'two words' '' last`.
 
+Internally, a checked command and its imports can now be mapped without
+executing code. The first call initializes dependencies and the target in
+one worker scope; later calls through the same handle retain the image's
+globals. Each call still joins its workers before returning. Writable
+roots stay registered until close, so the caller must keep the handle at
+a stable address and must not copy it or use it concurrently. CLI dispatch
+still closes the handle after each command; this is not yet a module cache.
+
 A bare module name lists the commands declared by that object:
 
 ```sh

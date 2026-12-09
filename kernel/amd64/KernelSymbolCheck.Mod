@@ -96,12 +96,12 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64 E
 		END Complete;
 	END Table;
 
-PROCEDURE Process(CONST args: Args.List; image: I.Image; invoke: BOOLEAN; CONST target: Names.Target): SIGNED64;
+PROCEDURE Process(CONST args: Args.List; image: I.Image; bind: BOOLEAN; CONST target: Names.Target;
+	VAR loaded: I.Mapping; VAR operands: Args.List): SIGNED64;
 VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed: SIGNED64;
-	ok, strict, discover: BOOLEAN; status: SIGNED32; q: Imports.Queue; path: ADDRESS;
+	ok, strict, discover: BOOLEAN; q: Imports.Queue; path: ADDRESS;
 	index, expected, n: SIGNED32; order: Imports.Order;
 	initializers, sorted: ARRAY Imports.MaxModules OF I.Initializer;
-	operands: Args.List;
 BEGIN
 	strict := Args.Matches(Args.Item(args,0),"--kernel-abi");
 	IF strict & (image = NIL) THEN first := 1 ELSE first := 0 END;
@@ -111,7 +111,7 @@ BEGIN
 	files := args.count; operands := args;
 	IF target.module[0] # 0X THEN
 		table.target := target; files := 1; table.command := TRUE
-	ELSIF invoke THEN
+	ELSIF bind THEN
 		(* Only the prefix before the first -- is a list of object files. *)
 		WHILE (operands.count > 0) & ~Args.Matches(Args.Item(operands,0),"--") DO Args.SkipFirst(operands) END;
 		files := args.count-operands.count; table.command := operands.count > 0;
@@ -119,8 +119,8 @@ BEGIN
 		Names.Plugin(table.command,table.target)
 	END;
 	IF files = first THEN KernelIO.ErrorLine("expected one or more object filenames"); RETURN 2 END;
-	discover := invoke & (files = 1);
-	IF invoke THEN
+	discover := bind & (files = 1);
+	IF bind THEN
 		table.runImage := image;
 		path := 0;
 		IF target.module[0] # 0X THEN path := ADDRESS OF table.target.path[0] ELSIF discover THEN path := Args.Item(args,0) END;
@@ -142,7 +142,7 @@ BEGIN
 			ok := H.Offers(h,table.target.module);
 			IF ~ok THEN KernelIO.ErrorLine("command object does not offer requested module") END
 		END;
-		IF ok & invoke THEN
+		IF ok & bind THEN
 			expected := -1; IF discover THEN expected := SIGNED32(i) END;
 			ok := Imports.Record(q,expected,h,index); IF discover THEN files := q.count END
 		END;
@@ -150,11 +150,11 @@ BEGIN
 		closed := Sys.Call3(3,fd,0,0);
 		IF ~ok OR (closed # 0) THEN KernelIO.ErrorLine("object check failed"); RETURN 1 END;
 		IF table.strict & ~table.tagged THEN KernelIO.ErrorLine("missing kernel ABI marker"); RETURN 1 END;
-		IF invoke THEN initializers[index] := table.init END;
+		IF bind THEN initializers[index] := table.init END;
 		INC(i)
 	END;
 	IF ~table.Complete() THEN RETURN 1 END;
-	IF invoke THEN
+	IF bind THEN
 		IF table.pluginSlot < 0 THEN
 			IF target.module[0] # 0X THEN
 				IF S.ContextCommands THEN KernelIO.ErrorLine("expected an exported command: no parameters, Commands.Context, or KernelArguments.List")
@@ -166,30 +166,55 @@ BEGIN
 		END;
 		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
 		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
-		IF ~image.Invoke(table.pluginSlot,sorted,q.count,table.signature,operands,status) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
-		RETURN status
+		IF ~image.Map(table.pluginSlot,sorted,q.count,table.signature,loaded) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+		RETURN 0
 	END;
 	IF (image # NIL) & ~image.Write() THEN KernelIO.ErrorLine("relocation out of range or image write failed"); RETURN 1 END;
 	RETURN 0
 END Process;
 
-PROCEDURE Files(CONST args: Args.List; image: I.Image; invoke: BOOLEAN): SIGNED64;
-VAR target: Names.Target;
-BEGIN target.module[0] := 0X; RETURN Process(args,image,invoke,target) END Files;
+PROCEDURE Files(CONST args: Args.List; image: I.Image): SIGNED64;
+VAR target: Names.Target; loaded: I.Mapping; operands: Args.List;
+BEGIN target.module[0] := 0X; RETURN Process(args,image,FALSE,target,loaded,operands) END Files;
 
 PROCEDURE Check*(CONST args: Args.List): SIGNED64;
-BEGIN RETURN Files(args,NIL,FALSE) END Check;
+BEGIN RETURN Files(args,NIL) END Check;
 
 PROCEDURE Relocate*(CONST args: Args.List): SIGNED64;
 VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Files(args,image,FALSE) END Relocate;
+BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Files(args,image) END Relocate;
+
+PROCEDURE RunOnce(VAR loaded: I.Mapping; CONST operands: Args.List): SIGNED64;
+VAR status: SIGNED32; ran: BOOLEAN;
+BEGIN
+	ran := I.Invoke(loaded,operands,status);
+	IF ~I.Close(loaded) OR ~ran THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
+	RETURN status
+END RunOnce;
 
 PROCEDURE Run*(CONST args: Args.List): SIGNED64;
-VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Files(args,image,TRUE) END Run;
+VAR image: I.Image; target: Names.Target; loaded: I.Mapping; operands: Args.List; result: SIGNED64;
+BEGIN
+	NEW(image); IF image = NIL THEN RETURN 1 END;
+	target.module[0] := 0X; result := Process(args,image,TRUE,target,loaded,operands);
+	IF result # 0 THEN RETURN result END;
+	RETURN RunOnce(loaded,operands)
+END Run;
+
+(* Bind one named command and its dependency closure without running code. *)
+PROCEDURE Bind*(CONST name: Names.Target; VAR loaded: I.Mapping): SIGNED64;
+VAR image: I.Image; args,unused: Args.List;
+BEGIN
+	IF (name.module[0] = 0X) OR (name.proc[0] = 0X) THEN RETURN 2 END;
+	NEW(image); IF image = NIL THEN RETURN 1 END;
+	Args.Slice(-1,args); RETURN Process(args,image,TRUE,name,loaded,unused)
+END Bind;
 
 PROCEDURE Dispatch*(CONST name: Names.Target; CONST operands: Args.List): SIGNED64;
-VAR image: I.Image;
-BEGIN NEW(image); IF image = NIL THEN RETURN 1 END; RETURN Process(operands,image,TRUE,name) END Dispatch;
+VAR loaded: I.Mapping; result: SIGNED64;
+BEGIN
+	result := Bind(name,loaded); IF result # 0 THEN RETURN result END;
+	RETURN RunOnce(loaded,operands)
+END Dispatch;
 
 END KernelSymbolCheck.

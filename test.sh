@@ -1547,6 +1547,12 @@ MODULE
             run env PATH= "$preview/aoe" Compiler.Compile "$distribution/examples/Hello.Mod"
             run env PATH= "$preview/aoe" Hello.Run
             contains 'Hello from an Active Oberon CLI object!'
+            run env PATH= "$preview/aoe" Compiler.Compile "$distribution/tests/kernel/MappedCounter.Mod" \
+                "$distribution/tests/kernel/MappingProbe.Mod"
+            run env PATH= "$preview/aoe" Linker.Link --executable --fileName=mapping-probe \
+                KernelArguments KernelInstances Builtins MappingProbe
+            rm obj/amd64/MappedCounter.Sym
+            run timeout 15 ./mapping-probe
         )
         (
             cd "$tmp/preview hosted project"
@@ -1965,6 +1971,7 @@ echo 'PASS: native System.Time and System.Wait use the realtime and monotonic ke
 echo 'PASS: relocated native tools find installed objects and symbols, with project overrides'
 echo 'PASS: opt-in preview stages native aoe and hosted aoec separately, and rejects mixed objects'
 echo 'PASS: relocated preview aoe reproduces the bare bootstrap artifacts with PATH empty'
+echo 'PASS: mapped commands initialize once, keep separate state across calls, and withdraw roots on close'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
