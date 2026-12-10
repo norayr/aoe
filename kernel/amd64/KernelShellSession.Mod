@@ -4,13 +4,16 @@ MODULE KernelShellSession;
 IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases, Files := KernelShellFiles,
 	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls
 	#IF KERNEL_WIDE_SHELL THEN
-	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames
+	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames, Names := KernelCommandNames, Loader := KernelSymbolCheck
 	#END
 	;
 
 CONST MaxDepth = 16;
 TYPE Session* = RECORD
-	aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR; prompt: Prompt
+	aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR; prompt: Prompt;
+	#IF KERNEL_WIDE_SHELL THEN
+	retain: BOOLEAN; modules: Loader.Session;
+	#END
 END;
 	Prompt* = PROCEDURE(VAR s: Session; dispatch: Pipeline.Dispatch): SIGNED64;
 
@@ -62,8 +65,31 @@ VAR ok: BOOLEAN;
 	BEGIN RETURN Remember(s,ADDRESS OF path[0]) END Default;
 BEGIN
 	s.aliases := NIL; s.depth := 0; s.prompt := prompt; Jobs.Init(s.jobs); ok := Default("Shell.Alias");
+	#IF KERNEL_WIDE_SHELL THEN
+	s.retain := FALSE;
+	#END
 	RETURN Load(s,ADDRESS OF s.aliasPath[0],TRUE)
 END Init;
+
+#IF KERNEL_WIDE_SHELL THEN
+PROCEDURE EnableRetention*(VAR s: Session);
+BEGIN s.retain := TRUE END EnableRetention;
+
+(* Called only for a single foreground stage in the original shell. Keep
+   built-ins, listings and the explicit object tools on ordinary dispatch. *)
+PROCEDURE Retained(VAR s: Session; CONST stage: Cmd.Stage; VAR status: SIGNED64): BOOLEAN;
+VAR target: Names.Target; saved: Redir.Saved;
+BEGIN
+	IF ~s.retain OR ~Names.Parse(stage.name,target) OR (target.proc[0] = 0X) OR
+		B.Contains(ADDRESS OF target.module[0],stage.name) THEN RETURN FALSE END;
+	status := 1;
+	IF Redir.Begin(stage.files,saved) THEN
+		status := Loader.DispatchSession(s.modules,target,stage.args);
+		IF ~Redir.Restore(saved) THEN IO.ErrorLine("kernelcli: cannot restore shell descriptors"); status := 1 END
+	END;
+	RETURN TRUE
+END Retained;
+#END
 
 PROCEDURE AliasFile(VAR s: Session; CONST args: Args.List; load: BOOLEAN): SIGNED64;
 VAR path: ADDRESS; fd, closed: SIGNED64; ok: BOOLEAN; i: SIGNED32; ch: CHAR;
@@ -168,7 +194,7 @@ BEGIN
 			IF IO.WriteRange(1,line,i,n-i) # 0 THEN result := 1 END
 		ELSIF ~Cmd.ParseLegacy(ADDRESS OF line[0],plan) THEN result := 2
 		ELSIF Cmd.IsLegacy(plan.stages[0].name) THEN result := LegacyCommand(s,dispatch,plan.stages[0])
-		ELSE result := Pipeline.Invoke(dispatch,plan.stages[0])
+		ELSIF ~Retained(s,plan.stages[0],result) THEN result := Pipeline.Invoke(dispatch,plan.stages[0])
 		END
 	END;
 	IF opened & ~Legacy.Close(recipe) & (result = 0) THEN result := 1 END;
@@ -218,17 +244,26 @@ END Control;
 
 PROCEDURE Invoke*(VAR s: Session; dispatch: Pipeline.Dispatch; name: ADDRESS; CONST args: Args.List): SIGNED64;
 VAR stage: Cmd.Stage; words: Aliases.Words; quit: BOOLEAN;
+	#IF KERNEL_WIDE_SHELL THEN
+	status: SIGNED64;
+	#END
 BEGIN
 	stage.name := name; stage.args := args; Args.WordRange(words.raw,0,0,stage.spelling); stage.fromArgv := TRUE;
 	stage.files.input := 0; stage.files.output := 0; stage.files.append := FALSE;
 	IF Cmd.Stateful(name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
 	IF (s.aliases # NIL) & ~s.aliases.ExpandOne(stage,words) THEN RETURN 2 END;
 	IF Cmd.IsLegacy(stage.name) THEN RETURN Control(s,dispatch,stage,0,quit) END;
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Retained(s,stage,status) THEN RETURN status END;
+	#END
 	RETURN Pipeline.Invoke(dispatch,stage)
 END Invoke;
 
 PROCEDURE Execute*(VAR s: Session; dispatch: Pipeline.Dispatch; line: ADDRESS; direct: BOOLEAN; VAR quit: BOOLEAN): SIGNED64;
 VAR plan: Cmd.Storage; words: Aliases.Words; name, start: ADDRESS; ch: CHAR; i: SIGNED32;
+	#IF KERNEL_WIDE_SHELL THEN
+	status: SIGNED64;
+	#END
 BEGIN
 	quit := FALSE;
 	start := line; SYSTEM.GET(line,ch); WHILE (ch = ' ') OR (ch = 09X) DO INC(line); SYSTEM.GET(line,ch) END;
@@ -251,6 +286,12 @@ BEGIN
 			RETURN Control(s,dispatch,plan.stages[i],0,quit)
 		END
 	END;
+	#IF KERNEL_WIDE_SHELL THEN
+	IF ~plan.background & (plan.count = 1) & Retained(s,plan.stages[0],status) THEN
+		IF direct THEN RETURN status END;
+		RETURN status MOD 256 (* match a foreground child's exit status *)
+	END;
+	#END
 	IF direct & ~plan.background & (plan.count = 1) THEN RETURN Pipeline.Invoke(dispatch,plan.stages[0]) END;
 	IF plan.background THEN RETURN Jobs.Start(s.jobs,dispatch,plan) END;
 	RETURN Pipeline.Run(dispatch,plan)
@@ -258,6 +299,14 @@ END Execute;
 
 PROCEDURE Finish*(VAR s: Session; status: SIGNED64): SIGNED64;
 VAR code: SIGNED64;
-BEGIN code := Jobs.Wait(s.jobs); IF status # 0 THEN RETURN status ELSE RETURN code END END Finish;
+BEGIN
+	code := Jobs.Wait(s.jobs);
+	#IF KERNEL_WIDE_SHELL THEN
+	IF ~Loader.CloseSession(s.modules) THEN
+		IO.ErrorLine("kernelcli: cannot close retained modules"); IF code = 0 THEN code := 1 END
+	END;
+	#END
+	IF status # 0 THEN RETURN status ELSE RETURN code END
+END Finish;
 
 END KernelShellSession.

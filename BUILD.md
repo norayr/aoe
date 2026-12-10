@@ -77,6 +77,10 @@ project build directories for the two ABIs. The staging script checks the
 native ELFs and kernel object markers; it does not change the checkout's
 runner, replace an installation, or install anything on `PATH`.
 
+Run `/path/to/aoe-preview/aoe --retain-modules` to try shared module state
+between trusted foreground commands. Pipelines and background jobs still
+load fresh copies; see [the retention limits](KERNEL-RUNTIME.md#moving-from-static-dispatch-to-loadable-modules).
+
 ## Tests
 
 ```sh

@@ -810,17 +810,26 @@ exposed through that handle. The first call initializes dependencies and the
 target in one worker scope. Later calls, even to a different command, retain
 the image's globals. Each call still joins its workers before returning. Writable
 roots stay registered until close, so the caller must keep the handle at
-a stable address and must not copy it or use it concurrently. CLI dispatch
-still closes the handle after each command; this is not yet a module cache.
+a stable address and must not copy it or use it concurrently.
 
 The loader also has a session API for serial calls to trusted named commands.
 It keeps an initialized import in one mapping and resolves later imports
 against that mapping's checked symbols. Commands of a previously imported
 module use that same instance. Each call joins workers even if their bodies
 are in an earlier mapping. The session retains up to 64 images and releases
-them in reverse order when closed; there is no individual unload. This API
-is exercised by the standalone tests, not yet wired to shell dispatch or
-forked pipelines.
+them in reverse order when closed; there is no individual unload.
+
+In the wide preview, start `aoe --retain-modules` to use this loader for
+single foreground module commands. Put the flag before `--config` if you
+use both. Configuration files, sourced scripts, legacy recipes and nested
+shells share the same retained module state. Redirections apply only to the
+command. Built-ins and command listings keep their existing behavior.
+Pipelines and background jobs still load fresh copies; they neither read nor
+change the retained state. Without the flag, all module commands are one-shot.
+
+Use the flag only with trusted objects. Retained commands run in the shell's
+process, so a fatal trap can terminate the shell. To pick up a recompiled
+object that is already retained, start a new shell.
 
 A bare module name lists the commands declared by that object:
 

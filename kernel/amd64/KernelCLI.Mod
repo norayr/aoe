@@ -33,7 +33,8 @@ BEGIN
 		#IF KERNEL_WIDE_SHELL THEN
 		IF (KernelIO.WriteLine(1, "       kernelcli Compiler.Compile [Fox options] source.Mod ...") # 0) OR
 			(KernelIO.WriteLine(1, "       kernelcli Linker.Link --fileFormat=ELF64 --executable --fileName=OUTPUT MODULE ...") # 0) OR
-			(KernelIO.WriteLine(1, "       kernelcli System.DoFile recipe.Tool   (runs tilde-delimited commands)") # 0) THEN RETURN 1 END;
+			(KernelIO.WriteLine(1, "       kernelcli System.DoFile recipe.Tool   (runs tilde-delimited commands)") # 0) OR
+			(KernelIO.WriteLine(1, "       kernelcli --retain-modules [--config=file.Tool] [command [operands]]") # 0) THEN RETURN 1 END;
 		#END
 		RETURN 0
 	END;
@@ -62,15 +63,19 @@ BEGIN
 END Dispatch;
 
 PROCEDURE Main(): SIGNED64;
-VAR name,path: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result,index: SIGNED64;
+VAR name,path: ADDRESS; operands: Args.List; session: Shell.Session; quit: BOOLEAN; result,index,config: SIGNED64;
 	file: ARRAY 4096 OF CHAR; n: SIGNED32; ch,quote: CHAR;
 BEGIN
 	KernelObjectPaths.Init; result := Shell.Init(session,KernelPrompt.Run); IF result # 0 THEN RETURN result END;
 	index := 1; name := Args.At(index);
+	#IF KERNEL_WIDE_SHELL THEN
+	IF Args.Matches(name,"--retain-modules") THEN Shell.EnableRetention(session); INC(index); name := Args.At(index) END;
+	#END
+	config := index;
 	IF Args.MatchesPrefix(name,"--config=") THEN path := name+9; INC(index)
 	ELSIF Args.Matches(name,"--config") THEN path := Args.At(index+1); INC(index,2)
 	ELSE path := 0 END;
-	IF index # 1 THEN
+	IF index # config THEN
 		IF (path = 0) OR Args.Matches(path,"") THEN KernelIO.ErrorLine("kernelcli: expected a configuration filename"); RETURN 2 END;
 		SYSTEM.GET(path,ch); quote := ch;
 		IF (quote = 22X) OR (quote = 27X) THEN

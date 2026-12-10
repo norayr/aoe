@@ -1579,6 +1579,44 @@ MODULE
             run timeout 15 ./mapping-probe
             run timeout 15 ./retained-probe mismatch
             contains 'fingerprint mismatch: MappedSeed.Get'
+            printf 'MappedSeed.Bump\n' > 'setup file.Tool'
+            printf '40\r\n' > separate
+            printf '41\r\n' > from_config
+            run env PATH= "$preview/aoe" '--config=setup file.Tool' MappedPeer.Show
+            cmp separate "$tmp/output" || fail 'module retention was enabled by default'
+            run env PATH= "$preview/aoe" --retain-modules '--config=setup file.Tool' MappedPeer.Show
+            cmp from_config "$tmp/output" || fail 'foreground argv did not share the configuration state'
+            run env PATH= "$preview/aoe" --retain-modules '--config=setup file.Tool' -c 'MappedPeer.Show'
+            cmp from_config "$tmp/output" || fail 'foreground -c did not share the configuration state'
+            printf 'MappedPeer.Bump\nMappedPeer.Show\nexit\n' > nested.Tool
+            printf 'x' > 'input file'
+            cat > retained.Tool <<'TOOL'
+MappedPeer.Status
+alias bump=MappedPeer.Bump
+bump
+MappedPeer.Show > "state file"
+MappedPeer.Show | Shell.Copy > "pipeline file"
+MappedPeer.Show > "background file" &
+wait
+System.DoCommands 'MappedPeer.Bump~'
+batch < nested.Tool > "nested file"
+MappedPeer.ReadInput < "input file" > "copied input"
+MappedPeer.Show >> "state file"
+System.Show outside
+TOOL
+            run env PATH= "$preview/aoe" --retain-modules '--config=setup file.Tool' < retained.Tool
+            printf ' outside' > expected
+            cmp expected "$tmp/output" || fail 'retained redirections changed shell output'
+            printf '42\r\n44\r\n' > expected
+            cmp expected 'state file' || fail 'retained foreground commands did not share module state'
+            printf '44\r\n' > expected
+            cmp expected 'nested file' || fail 'nested shell did not share retained state'
+            cmp separate 'pipeline file' || fail 'pipeline unexpectedly used retained state'
+            cmp separate 'background file' || fail 'background job unexpectedly used retained state'
+            cmp 'input file' 'copied input' || fail 'retained command could not read redirected input'
+            status=0
+            env PATH= "$preview/aoe" --retain-modules MappedPeer.Status fail || status=$?
+            [ "$status" -eq 255 ] || fail 'retained argv command did not preserve exit status'
         )
         (
             cd "$tmp/preview hosted project"
@@ -1999,6 +2037,7 @@ echo 'PASS: opt-in preview stages native aoe and hosted aoec separately, and rej
 echo 'PASS: relocated preview aoe reproduces the bare bootstrap artifacts with PATH empty'
 echo 'PASS: mapped modules initialize once, share state across checked commands, and withdraw roots on close'
 echo 'PASS: retained images share initialized imports and workers, and reject incompatible fingerprints'
+echo 'PASS: opt-in foreground module retention shares shell state without changing pipelines or background jobs'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
