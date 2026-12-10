@@ -283,7 +283,7 @@ BEGIN
 	IF group # NIL THEN ResolveImports END;
 	IF ~table.Complete() THEN RETURN 1 END;
 	IF bind THEN
-		IF table.pluginSlot < 0 THEN
+		IF (table.pluginSlot < 0) & ~((group # NIL) & (target.proc[0] = 0X)) THEN
 			IF (target.module[0] # 0X) & (target.proc[0] = 0X) THEN KernelIO.ErrorLine('module has no supported commands')
 			ELSIF target.module[0] # 0X THEN
 				IF S.ContextCommands THEN KernelIO.ErrorLine("expected an exported command: no parameters, Commands.Context, or KernelArguments.List")
@@ -380,17 +380,37 @@ BEGIN
 	loaded.commands := NIL; RETURN TRUE
 END Close;
 
+PROCEDURE BindGroup(CONST session: Session; CONST name: Names.Target; VAR group: Group): SIGNED64;
+VAR unused: Command;
+BEGIN
+	IF session.count = I.MaxImages THEN KernelIO.ErrorLine('session image limit exceeded'); RETURN 1 END;
+	NEW(group); IF group = NIL THEN RETURN 1 END;
+	group.next := session.head;
+	RETURN Bind(name,group.map,unused,group)
+END BindGroup;
+
+PROCEDURE CodeRanges(CONST session: Session; except: Group; VAR code: ARRAY OF I.CodeRange): SIGNED32;
+VAR other: Group; n: SIGNED32;
+BEGIN
+	n := 0; other := session.head;
+	WHILE other # NIL DO
+		IF other # except THEN
+			ASSERT(n < LEN(code));
+			IF I.Code(other.map,code[n]) THEN INC(n) END
+		END;
+		other := other.next
+	END;
+	RETURN n
+END CodeRanges;
+
 PROCEDURE SessionCommand(VAR session: Session; CONST name: Names.Target; CONST operands: Args.List): SIGNED64;
-VAR group,other: Group; module: Module; command,unused: Command; fresh,ran,ignored: BOOLEAN;
+VAR group,other: Group; module: Module; command: Command; fresh,ran,ignored: BOOLEAN;
 	status,n: SIGNED32; result: SIGNED64; code: ARRAY I.MaxImages-1 OF I.CodeRange;
 BEGIN
 	IF (name.module[0] = 0X) OR (name.proc[0] = 0X) THEN RETURN 2 END;
 	group := Existing(session.head,name.module,module); fresh := group = NIL;
 	IF fresh THEN
-		IF session.count = I.MaxImages THEN KernelIO.ErrorLine('session image limit exceeded'); RETURN 1 END;
-		NEW(group); IF group = NIL THEN RETURN 1 END;
-		group.next := session.head;
-		result := Bind(name,group.map,unused,group); IF result # 0 THEN RETURN result END;
+		result := BindGroup(session,name,group); IF result # 0 THEN RETURN result END;
 		(* Bind validated the requested entry. Do not publish the group before
 		   the first call reaches its bodies (context setup can still fail). *)
 		other := Existing(group,name.module,module);
@@ -401,11 +421,7 @@ BEGIN
 		IF fresh THEN ignored := I.Close(group.map) END;
 		KernelIO.ErrorLine('expected an exported command in session module'); RETURN 1
 	END;
-	n := 0; other := session.head;
-	WHILE other # NIL DO
-		IF other # group THEN I.Code(other.map,code[n]); INC(n) END;
-		other := other.next
-	END;
+	n := CodeRanges(session,group,code);
 	ran := I.InvokeIn(group.map,command.entry,operands,code,n,status);
 	IF fresh THEN
 		IF ran THEN session.head := group; INC(session.count)
@@ -422,6 +438,25 @@ BEGIN
 	session.busy := TRUE; status := SessionCommand(session,name,operands); session.busy := FALSE;
 	RETURN status
 END DispatchSession;
+
+PROCEDURE LoadSession*(VAR session: Session; CONST name: Names.Target; VAR already: BOOLEAN): SIGNED64;
+VAR group: Group; module: Module; result: SIGNED64; n: SIGNED32; ignored: BOOLEAN;
+	code: ARRAY I.MaxImages-1 OF I.CodeRange;
+BEGIN
+	already := FALSE;
+	IF session.busy OR (name.module[0] = 0X) OR (name.proc[0] # 0X) THEN RETURN 1 END;
+	already := Existing(session.head,name.module,module) # NIL;
+	IF already THEN RETURN 0 END;
+	session.busy := TRUE;
+	result := BindGroup(session,name,group);
+	IF result = 0 THEN
+		n := CodeRanges(session,group,code);
+		IF I.Initialize(group.map,code,n) THEN session.head := group; INC(session.count)
+		ELSE ignored := I.Close(group.map); KernelIO.ErrorLine('cannot initialize session module'); result := 1
+		END
+	END;
+	session.busy := FALSE; RETURN result
+END LoadSession;
 
 PROCEDURE CloseSession*(VAR session: Session): BOOLEAN;
 VAR ok: BOOLEAN;

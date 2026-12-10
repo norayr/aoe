@@ -5,7 +5,7 @@ IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := Ker
 	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls,
 	Loader := KernelSymbolCheck
 	#IF KERNEL_WIDE_SHELL THEN
-	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames, Names := KernelCommandNames
+	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames, Names := KernelCommandNames, SystemModules := KernelSystemModules
 	#END
 	;
 
@@ -80,13 +80,18 @@ BEGIN s.retain := TRUE END EnableRetention;
 (* Called only for a single foreground stage in the original shell. Keep
    built-ins, listings and the explicit object tools on ordinary dispatch. *)
 PROCEDURE Retained(VAR s: Session; CONST stage: Cmd.Stage; VAR status: SIGNED64): BOOLEAN;
-VAR target: Names.Target; saved: Redir.Saved;
+VAR target: Names.Target; saved: Redir.Saved; load: BOOLEAN;
 BEGIN
-	IF ~s.retain OR ~Names.Parse(stage.name,target) OR (target.proc[0] = 0X) OR
-		B.Contains(ADDRESS OF target.module[0],stage.name) THEN RETURN FALSE END;
+	load := Args.Matches(stage.name,B.LoadModule);
+	IF load THEN
+		IF ~s.retain THEN status := 1; IO.ErrorLine("System.Load: start aoe with --retain-modules"); RETURN TRUE END
+	ELSIF ~s.retain OR ~Names.Parse(stage.name,target) OR (target.proc[0] = 0X) OR
+		B.Contains(ADDRESS OF target.module[0],stage.name) THEN RETURN FALSE
+	END;
 	status := 1;
 	IF Redir.Begin(stage.files,saved) THEN
-		status := Loader.DispatchSession(s.modules,target,stage.args);
+		IF load THEN status := SystemModules.Load(s.modules,stage.args)
+		ELSE status := Loader.DispatchSession(s.modules,target,stage.args) END;
 		IF ~Redir.Restore(saved) THEN IO.ErrorLine("kernelcli: cannot restore shell descriptors"); status := 1 END
 	END;
 	RETURN TRUE
@@ -281,6 +286,11 @@ BEGIN
 	END;
 	IF (s.aliases # NIL) & ~s.aliases.Expand(plan,words) THEN RETURN 2 END;
 	FOR i := 0 TO plan.count-1 DO
+		#IF KERNEL_WIDE_SHELL THEN
+		IF Args.Matches(plan.stages[i].name,B.LoadModule) & (plan.background OR (plan.count # 1)) THEN
+			IO.ErrorLine("System.Load: cannot pipe or background a module load"); RETURN 2
+		END;
+		#END
 		IF Cmd.IsLegacy(plan.stages[i].name) THEN
 			IF plan.background OR (plan.count # 1) THEN
 				IO.ErrorLine("kernelcli: session commands cannot be piped or backgrounded"); RETURN 2

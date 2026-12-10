@@ -43,6 +43,27 @@ BEGIN
 	context.result := Commands.CommandParseError; RETURN FALSE
 END Name;
 
+PROCEDURE Load*(VAR modules: Loader.Session; CONST args: Args.List): SIGNED64;
+VAR context: Commands.Context; target: Names.Target; result: SIGNED64; already: BOOLEAN;
+BEGIN
+	context := KernelContextCall.Open(args); IF context = NIL THEN RETURN 1 END;
+	IF (args.count # 1) OR ~Names.Parse(Args.Item(args,0),target) OR (target.proc[0] # 0X) THEN
+		context.error.String('Expected one module name'); context.error.Ln;
+		context.result := Commands.CommandParseError
+	ELSE
+		result := Loader.LoadSession(modules,target,already);
+		IF result = 0 THEN
+			context.out.String(target.module);
+			IF already THEN context.out.String(' is already loaded.') ELSE context.out.String(' loaded.') END;
+			context.out.Ln
+		ELSE
+			context.error.String('Could not load module '); context.error.String(target.module); context.error.Ln;
+			context.result := Commands.CommandError
+		END
+	END;
+	RETURN KernelContextCall.Finish(context)
+END Load;
+
 PROCEDURE IsLoaded*(CONST modules: Loader.Session; CONST args: Args.List): SIGNED64;
 VAR context: Commands.Context; module: Names.Identifier;
 BEGIN

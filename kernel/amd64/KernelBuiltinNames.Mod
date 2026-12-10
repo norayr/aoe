@@ -15,6 +15,7 @@ CONST Copy* = "KernelCopy.Run"; WC* = "KernelWC.Run";
 	DoFile* = "System.DoFile"; DoCommands* = "System.DoCommands";
 	Time* = "System.Time"; SystemWait* = "System.Wait";
 	ListModules* = "System.ListModules"; IsLoaded* = "System.IsLoaded"; ListCommands* = "System.ListCommands";
+	LoadModule* = "System.Load";
 	#END
 
 TYPE Offer* = PROCEDURE {DELEGATE}(CONST text: ARRAY OF CHAR): BOOLEAN;
@@ -57,7 +58,7 @@ BEGIN
 	ELSIF Args.Matches(module,"System") THEN
 		#IF KERNEL_WIDE_SHELL THEN
 		IF ~Visit(DoCommands) OR ~Visit(DoFile) THEN RETURN FALSE END;
-		IF ~Visit(IsLoaded) OR ~Visit(ListCommands) OR ~Visit(ListModules) THEN RETURN FALSE END;
+		IF ~Visit(IsLoaded) OR ~Visit(ListCommands) OR ~Visit(ListModules) OR ~Visit(LoadModule) THEN RETURN FALSE END;
 		#END
 		IF ~Visit(Ln) OR ~Visit(Show) OR ~Visit(ShowFile) THEN RETURN FALSE END;
 		#IF KERNEL_WIDE_SHELL THEN

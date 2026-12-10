@@ -1648,6 +1648,59 @@ TOOL
             contains 'Module not found'
             reject env PATH= "$preview/aoe" System.ListModules --crc
             contains 'Unknown option'
+            cat > LoadMarker.Mod <<'MODULE'
+MODULE LoadMarker;
+END LoadMarker.
+MODULE
+            cat > LoadData.Mod <<'MODULE'
+MODULE LoadData;
+VAR counter*: SIGNED32;
+END LoadData.
+MODULE
+            cat > LoadBody.Mod <<'MODULE'
+MODULE LoadBody;
+IMPORT MappedSeed, LoadData;
+BEGIN MappedSeed.Bump; INC(LoadData.counter)
+END LoadBody.
+MODULE
+            # Only the compiler needs the imported interface, not System.Load.
+            run env PATH= "$preview/aoe" Compiler.Compile "$distribution/tests/kernel/MappedSeed.Mod" \
+                LoadMarker.Mod LoadData.Mod LoadBody.Mod
+            rm obj/amd64/MappedSeed.Sym obj/amd64/LoadMarker.Sym obj/amd64/LoadData.Sym obj/amd64/LoadBody.Sym
+            cat > explicit-load.Tool <<'TOOL'
+System.Load LoadMarker > load-log
+System.Load LoadData >> load-log
+alias load=System.Load
+load MappedSeed >> load-log
+System.Load MappedSeed >> load-log
+System.DoCommands 'System.Load LoadBody~' > legacy-log
+System.IsLoaded LoadBody > loaded-body
+System.ListCommands LoadBody > body-commands
+System.Load LoadBody >> load-log
+System.Load MappedPeer >> load-log
+MappedPeer.Show > after-load
+TOOL
+            run env PATH= "$preview/aoe" --retain-modules < explicit-load.Tool
+            printf 'LoadMarker loaded.\r\nLoadData loaded.\r\nMappedSeed loaded.\r\nMappedSeed is already loaded.\r\nLoadBody is already loaded.\r\nMappedPeer loaded.\r\n' > expected
+            cmp expected load-log || fail 'explicit loads or duplicate detection differed'
+            printf 'LoadBody loaded.\r\n' > expected
+            cmp expected legacy-log || fail 'legacy recipe did not retain its loaded module'
+            printf 'Module LoadBody is loaded.\r\n' > expected
+            cmp expected loaded-body || fail 'module with no commands was not retained'
+            [ ! -s body-commands ] || fail 'load-only module unexpectedly listed commands'
+            cmp from_config after-load || fail 'explicit load reran an initializer or did not finish its worker'
+            reject env PATH= "$preview/aoe" System.Load LoadBody
+            contains 'start aoe with --retain-modules'
+            reject env PATH= "$preview/aoe" --retain-modules System.Load Missing
+            contains 'Could not load module Missing'
+            reject env PATH= "$preview/aoe" --retain-modules System.Load MappedPeer.Show
+            contains 'Expected one module name'
+            for line in 'System.Load LoadBody | Shell.Copy' 'System.Load LoadBody &'; do
+                status=0
+                env PATH= "$preview/aoe" --retain-modules -c "$line" > "$tmp/output" 2>&1 || status=$?
+                [ "$status" -eq 2 ] || fail "accepted non-foreground load: $line"
+                contains 'cannot pipe or background a module load'
+            done
         )
         (
             cd "$tmp/preview hosted project"
@@ -2070,6 +2123,7 @@ echo 'PASS: mapped modules initialize once, share state across checked commands,
 echo 'PASS: retained images share initialized imports and workers, and reject incompatible fingerprints'
 echo 'PASS: opt-in foreground module retention shares shell state without changing pipelines or background jobs'
 echo 'PASS: native System module inspection reports retained modules and commands, including in forked stages'
+echo 'PASS: native System.Load initializes commandless modules once and requires the original retained shell'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.

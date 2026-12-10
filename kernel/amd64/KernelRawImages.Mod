@@ -157,7 +157,7 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 		VAR i, kind, pos, codeEnd, constEnd, body, stub, pending: SIGNED32;
 			base: ADDRESS; ignored: SIGNED64; ok: BOOLEAN;
 		BEGIN
-			IF (mapped # 0) OR (loaded.base # 0) OR ~CommandSlot(slot,signature) OR (modules < 0) OR (modules > LEN(plan)) OR
+			IF (mapped # 0) OR (loaded.base # 0) OR ((slot # -1) & ~CommandSlot(slot,signature)) OR (modules < 0) OR (modules > LEN(plan)) OR
 				(modules > MaxInitializers) THEN RETURN FALSE END;
 			(* A static @BodyStub is a fall-through fragment, not a procedure.
 			   Validate each pair now; call only its ordinary @Body procedure. *)
@@ -185,6 +185,8 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 				INC(pos,(-pos) MOD Page);
 				IF kind = 0 THEN codeEnd := pos ELSIF kind = 1 THEN constEnd := pos END
 			END;
+			(* A marker-only module still needs a stable mapping identity. *)
+			IF pos = 0 THEN pos := Page; constEnd := Page END;
 			base := Sys.Call6(9,0,pos,3,62H,-1,0); (* mmap RW, private anonymous, MAP_32BIT *)
 			IF base < 0 THEN RETURN FALSE END;
 			ok := Apply(base);
@@ -193,7 +195,7 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 					IF blocks[i].size > 0 THEN SYSTEM.MOVE(ADDRESS OF data[blocks[i].start],base+blocks[i].target,blocks[i].size) END
 				END;
 				ok := (constEnd = codeEnd) OR (Sys.Call3(10,base+codeEnd,constEnd-codeEnd,1) = 0);
-				ok := ok & (Sys.Call3(10,base,codeEnd,5) = 0); (* code is RX before invocation *)
+				ok := ok & ((codeEnd = 0) OR (Sys.Call3(10,base,codeEnd,5) = 0));
 				IF ok & (pos > constEnd) THEN ok := Roots.Add(loaded.roots,base+constEnd,base+pos) END
 			END;
 			IF ~ok THEN ignored := Sys.Call3(11,base,pos,0); RETURN FALSE END;
@@ -205,21 +207,53 @@ TYPE Initializer* = RECORD body*, stub*: SIGNED32 END; (* symbol slots, -1 if ab
 			END;
 			loaded.rooted := pos > constEnd; loaded.pending := pending;
 			loaded.bytes := pos; loaded.codeBytes := codeEnd; loaded.base := base; mapped := base;
-			loaded.entry.base := base; loaded.entry.signature := signature;
-			loaded.entry.address := base+blocks[location[slot].section].target+location[slot].offset;
+			IF slot >= 0 THEN
+				loaded.entry.base := base; loaded.entry.signature := signature;
+				loaded.entry.address := base+blocks[location[slot].section].target+location[slot].offset
+			END;
 			RETURN TRUE
 		END Map;
 	END Image;
 
 (* Run the pending bodies before the first call, in its worker scope. An
    initializer's active object may need the first command to wake it up. *)
-PROCEDURE Code*(CONST loaded: Mapping; VAR range: CodeRange);
-BEGIN range.first := loaded.base; range.limit := loaded.base+loaded.codeBytes END Code;
+PROCEDURE Code*(CONST loaded: Mapping; VAR range: CodeRange): BOOLEAN;
+BEGIN
+	IF (loaded.base = 0) OR (loaded.codeBytes = 0) THEN RETURN FALSE END;
+	range.first := loaded.base; range.limit := loaded.base+loaded.codeBytes; RETURN TRUE
+END Code;
+
+PROCEDURE BeginCode(VAR loaded: Mapping; CONST other: ARRAY OF CodeRange; count: SIGNED32): BOOLEAN;
+TYPE Init = PROCEDURE;
+VAR i: SIGNED32; init: Init;
+BEGIN
+	IF (loaded.base = 0) OR loaded.calling OR (loaded.codeBytes = 0) OR (count < 0) OR (count > LEN(other)) THEN RETURN FALSE END;
+	#IF KERNEL_WIDE_SHELL THEN
+	KernelLoadedWorkers.Open(loaded.base,loaded.base+loaded.codeBytes);
+	FOR i := 0 TO count-1 DO
+		IF ~KernelLoadedWorkers.Include(other[i].first,other[i].limit) THEN KernelLoadedWorkers.Drain; RETURN FALSE END
+	END;
+	#END
+	loaded.calling := TRUE;
+	FOR i := 0 TO loaded.pending-1 DO init := SYSTEM.VAL(Init,loaded.bodies[i]); init() END;
+	loaded.pending := 0; RETURN TRUE
+END BeginCode;
+
+PROCEDURE Initialize*(VAR loaded: Mapping; CONST other: ARRAY OF CodeRange; count: SIGNED32): BOOLEAN;
+BEGIN
+	IF (loaded.base = 0) OR loaded.calling THEN RETURN FALSE END;
+	IF loaded.pending = 0 THEN RETURN TRUE END;
+	IF ~BeginCode(loaded,other,count) THEN RETURN FALSE END;
+	#IF KERNEL_WIDE_SHELL THEN
+	KernelLoadedWorkers.Drain;
+	#END
+	loaded.calling := FALSE; RETURN TRUE
+END Initialize;
 
 PROCEDURE InvokeIn*(VAR loaded: Mapping; CONST entry: Entry; CONST operands: Args.List;
 	CONST other: ARRAY OF CodeRange; count: SIGNED32; VAR status: SIGNED32): BOOLEAN;
 TYPE Run = PROCEDURE(): SIGNED32; Command = PROCEDURE(CONST args: Args.List): SIGNED32; Init = PROCEDURE;
-VAR i: SIGNED32; call: Run; dispatch: Command; init: Init; previous: Args.List;
+VAR call: Run; dispatch: Command; init: Init; previous: Args.List;
 	#IF KERNEL_WIDE_SHELL THEN
 	context: Commands.Context;
 	#END
@@ -231,14 +265,8 @@ BEGIN
 	IF entry.signature = Names.Context THEN
 		context := KernelContextCall.Open(operands); IF context = NIL THEN RETURN FALSE END
 	END;
-	KernelLoadedWorkers.Open(loaded.base,loaded.base+loaded.codeBytes);
-	FOR i := 0 TO count-1 DO
-		IF ~KernelLoadedWorkers.Include(other[i].first,other[i].limit) THEN KernelLoadedWorkers.Drain; RETURN FALSE END
-	END;
 	#END
-	loaded.calling := TRUE;
-	FOR i := 0 TO loaded.pending-1 DO init := SYSTEM.VAL(Init,loaded.bodies[i]); init() END;
-	loaded.pending := 0;
+	IF ~BeginCode(loaded,other,count) THEN RETURN FALSE END;
 	IF entry.signature # Names.Status THEN previous := operands; Args.Swap(previous) END;
 	IF entry.signature = Names.Typed THEN dispatch := SYSTEM.VAL(Command,entry.address); status := dispatch(operands)
 	ELSIF entry.signature = Names.Plain THEN init := SYSTEM.VAL(Init,entry.address); init(); status := 0

@@ -839,6 +839,13 @@ name to discover commands in an object that is not retained. These inspection
 commands can run in a pipeline or background job, where they see the registry
 as it existed when the stage was forked.
 
+`System.Load Module` explicitly initializes and retains a module without
+running a command. It accepts modules with no commands and does not rerun
+initializers for a module already in the registry. Run it as a single
+foreground command in a shell started with `--retain-modules`. It waits for
+workers started during initialization; only explicitly load modules whose
+initializers and workers can finish without a later command.
+
 Use the flag only with trusted objects. Retained commands run in the shell's
 process, so a fatal trap can terminate the shell. To pick up a recompiled
 object that is already retained, start a new shell.
