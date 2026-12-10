@@ -2,17 +2,19 @@ MODULE KernelShellSession;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, Cmd := KernelCommandLine, Aliases := KernelAliases, Files := KernelShellFiles,
-	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls
+	Pipeline := KernelPipeline, Jobs := KernelJobs, Redir := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls,
+	Loader := KernelSymbolCheck
 	#IF KERNEL_WIDE_SHELL THEN
-	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames, Names := KernelCommandNames, Loader := KernelSymbolCheck
+	, Legacy := KernelLegacyRecipes, B := KernelBuiltinNames, Names := KernelCommandNames
 	#END
 	;
 
 CONST MaxDepth = 16;
 TYPE Session* = RECORD
 	aliases-: Aliases.Table; jobs*: Jobs.Session; depth: SIGNED32; aliasPath: ARRAY 4096 OF CHAR; prompt: Prompt;
+	modules: Loader.Session;
 	#IF KERNEL_WIDE_SHELL THEN
-	retain: BOOLEAN; modules: Loader.Session;
+	retain: BOOLEAN;
 	#END
 END;
 	Prompt* = PROCEDURE(VAR s: Session; dispatch: Pipeline.Dispatch): SIGNED64;
@@ -194,7 +196,7 @@ BEGIN
 			IF IO.WriteRange(1,line,i,n-i) # 0 THEN result := 1 END
 		ELSIF ~Cmd.ParseLegacy(ADDRESS OF line[0],plan) THEN result := 2
 		ELSIF Cmd.IsLegacy(plan.stages[0].name) THEN result := LegacyCommand(s,dispatch,plan.stages[0])
-		ELSIF ~Retained(s,plan.stages[0],result) THEN result := Pipeline.Invoke(dispatch,plan.stages[0])
+		ELSIF ~Retained(s,plan.stages[0],result) THEN result := Pipeline.Invoke(dispatch,plan.stages[0],s.modules)
 		END
 	END;
 	IF opened & ~Legacy.Close(recipe) & (result = 0) THEN result := 1 END;
@@ -256,7 +258,7 @@ BEGIN
 	#IF KERNEL_WIDE_SHELL THEN
 	IF Retained(s,stage,status) THEN RETURN status END;
 	#END
-	RETURN Pipeline.Invoke(dispatch,stage)
+	RETURN Pipeline.Invoke(dispatch,stage,s.modules)
 END Invoke;
 
 PROCEDURE Execute*(VAR s: Session; dispatch: Pipeline.Dispatch; line: ADDRESS; direct: BOOLEAN; VAR quit: BOOLEAN): SIGNED64;
@@ -292,9 +294,9 @@ BEGIN
 		RETURN status MOD 256 (* match a foreground child's exit status *)
 	END;
 	#END
-	IF direct & ~plan.background & (plan.count = 1) THEN RETURN Pipeline.Invoke(dispatch,plan.stages[0]) END;
-	IF plan.background THEN RETURN Jobs.Start(s.jobs,dispatch,plan) END;
-	RETURN Pipeline.Run(dispatch,plan)
+	IF direct & ~plan.background & (plan.count = 1) THEN RETURN Pipeline.Invoke(dispatch,plan.stages[0],s.modules) END;
+	IF plan.background THEN RETURN Jobs.Start(s.jobs,dispatch,plan,s.modules) END;
+	RETURN Pipeline.Run(dispatch,plan,s.modules)
 END Execute;
 
 PROCEDURE Finish*(VAR s: Session; status: SIGNED64): SIGNED64;

@@ -13,6 +13,7 @@ Compiler.Compile -p=KernelAMD64 KernelObjectSections.Mod
 Compiler.Compile -p=KernelAMD64 LinuxAMD64Directories.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandList.Mod
 Compiler.Compile -p=KernelAMD64 KernelSymbolCheck.Mod
+Compiler.Compile -p=KernelAMD64 KernelSystemModules.Mod
 Compiler.Compile -p=KernelAMD64 KernelObjects.Mod
 Compiler.Compile -p=KernelAMD64 KernelRedirection.Mod
 Compiler.Compile -p=KernelAMD64 KernelCommandLine.Mod

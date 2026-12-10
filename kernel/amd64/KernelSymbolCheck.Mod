@@ -147,6 +147,7 @@ TYPE Entry = RECORD key: SIGNED32; defined: BOOLEAN; offered, needed: SIGNED64; 
 	(* Whole-session ownership: newer mappings may point into earlier ones.
 	   Keep every mapping until reverse-order teardown. Calls are serialized. *)
 	Session* = RECORD head: Group; count: SIGNED32; busy: BOOLEAN END;
+	VisitName* = PROCEDURE {DELEGATE}(CONST name: ARRAY OF CHAR): BOOLEAN;
 
 PROCEDURE Existing(group: Group; CONST name: ARRAY OF CHAR; VAR module: Module): Group;
 BEGIN
@@ -177,6 +178,7 @@ VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed, result:
 	index, expected, n: SIGNED32; order: Imports.Order;
 	initializers, sorted: ARRAY Imports.MaxModules OF I.Initializer;
 	reused: ARRAY Imports.MaxModules OF Group;
+	fresh: ARRAY Imports.MaxModules OF Module;
 
 	PROCEDURE Reuse(CONST key: ARRAY OF CHAR; VAR fingerprint: SIGNED64): ADDRESS;
 	VAR k,j: SIGNED32;
@@ -231,8 +233,8 @@ VAR table: Table; r: H.Reader; h: H.Header; first, i, files, fd, closed, result:
 		IF ok & (group # NIL) THEN
 			NEW(module); ok := module # NIL;
 			IF ok THEN
-				COPY(q.names[index],module.name); module.index := index; module.next := table.modules;
-				table.modules := module; table.current := module
+				COPY(q.names[index],module.name); module.index := index;
+				fresh[index] := module; table.current := module
 			END
 		END;
 		ok := ok & S.Read(r,h,table.Symbol,image);
@@ -293,6 +295,13 @@ BEGIN
 		END;
 		IF ~Imports.InitOrder(q,order) THEN RETURN 1 END;
 		FOR n := 0 TO q.count-1 DO sorted[n] := initializers[order[n]] END;
+		IF group # NIL THEN
+			(* Preserve initialization order for inspection, omitting reused nodes. *)
+			FOR n := q.count-1 TO 0 BY -1 DO
+				module := fresh[order[n]];
+				IF module # NIL THEN module.next := table.modules; table.modules := module END
+			END
+		END;
 		IF ~image.Map(table.pluginSlot,sorted,q.count,table.signature,loaded) THEN KernelIO.ErrorLine("cannot load synchronous kernel plugin image"); RETURN 1 END;
 		ok := Select(image,loaded,table.commands);
 		module := table.modules;
@@ -425,6 +434,39 @@ BEGIN
 	END;
 	session.count := 0; RETURN ok
 END CloseSession;
+
+PROCEDURE IsLoaded*(CONST session: Session; CONST name: ARRAY OF CHAR): BOOLEAN;
+VAR module: Module;
+BEGIN RETURN Existing(session.head,name,module) # NIL END IsLoaded;
+
+(* Observe only published groups; neither this nor VisitCommands reads disk. *)
+PROCEDURE VisitModules*(CONST session: Session; reverse: BOOLEAN; visit: VisitName): BOOLEAN;
+	PROCEDURE Modules(module: Module): BOOLEAN;
+	BEGIN
+		IF module = NIL THEN RETURN TRUE END;
+		IF reverse THEN RETURN Modules(module.next) & visit(module.name) END;
+		RETURN visit(module.name) & Modules(module.next)
+	END Modules;
+
+	PROCEDURE Groups(group: Group): BOOLEAN;
+	BEGIN
+		IF group = NIL THEN RETURN TRUE END;
+		IF reverse THEN RETURN Modules(group.symbols.modules) & Groups(group.next) END;
+		RETURN Groups(group.next) & Modules(group.symbols.modules)
+	END Groups;
+BEGIN RETURN Groups(session.head) END VisitModules;
+
+PROCEDURE VisitCommands*(CONST session: Session; CONST name: ARRAY OF CHAR; visit: VisitName): BOOLEAN;
+VAR module: Module; command: Command;
+BEGIN
+	IF Existing(session.head,name,module) = NIL THEN RETURN FALSE END;
+	command := module.commands;
+	WHILE command # NIL DO
+		IF ~visit(command.name) THEN RETURN FALSE END;
+		command := command.next
+	END;
+	RETURN TRUE
+END VisitCommands;
 
 PROCEDURE Dispatch*(CONST name: Names.Target; CONST operands: Args.List): SIGNED64;
 VAR loaded: I.Mapping; result: SIGNED64; unused: Command;

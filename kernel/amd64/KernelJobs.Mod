@@ -1,7 +1,7 @@
 MODULE KernelJobs;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Cmd := KernelCommandLine, Pipeline := KernelPipeline, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Cmd := KernelCommandLine, Pipeline := KernelPipeline, IO := KernelIO, Sys := LinuxAMD64Syscalls, Loader := KernelSymbolCheck;
 
 TYPE Session* = RECORD jobs: ARRAY 64 OF Pipeline.Job; count: SIGNED32 END;
 	PollFD = RECORD fd: SIGNED32; events, returned: SIGNED16 END;
@@ -9,10 +9,10 @@ TYPE Session* = RECORD jobs: ARRAY 64 OF Pipeline.Job; count: SIGNED32 END;
 PROCEDURE Init*(VAR session: Session);
 BEGIN session.count := 0 END Init;
 
-PROCEDURE Start*(VAR session: Session; dispatch: Pipeline.Dispatch; CONST line: Cmd.Storage): SIGNED64;
+PROCEDURE Start*(VAR session: Session; dispatch: Pipeline.Dispatch; CONST line: Cmd.Storage; CONST modules: Loader.Session): SIGNED64;
 BEGIN
 	IF session.count = LEN(session.jobs) THEN IO.ErrorLine("kernelcli: too many background jobs; use wait"); RETURN 1 END;
-	IF ~Pipeline.Start(dispatch,line,session.jobs[session.count]) THEN RETURN 1 END;
+	IF ~Pipeline.Start(dispatch,line,modules,session.jobs[session.count]) THEN RETURN 1 END;
 	INC(session.count); RETURN 0
 END Start;
 

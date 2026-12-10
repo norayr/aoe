@@ -1,9 +1,9 @@
 MODULE KernelPipeline;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
-IMPORT Cmd := KernelCommandLine, R := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls;
+IMPORT Cmd := KernelCommandLine, R := KernelRedirection, IO := KernelIO, Sys := LinuxAMD64Syscalls, Loader := KernelSymbolCheck;
 
-TYPE Dispatch* = PROCEDURE(CONST stage: Cmd.Stage): SIGNED64;
+TYPE Dispatch* = PROCEDURE(CONST stage: Cmd.Stage; CONST modules: Loader.Session): SIGNED64;
 	Pipe = ARRAY 2 OF SIGNED32;
 	Links = ARRAY Cmd.MaxStages-1 OF Pipe;
 	Worker = RECORD pid, code: SIGNED64 END;
@@ -45,10 +45,10 @@ PROCEDURE CloseLinks(CONST links: Links; count: SIGNED32);
 VAR i: SIGNED32;
 BEGIN FOR i := 0 TO count-1 DO Close(links[i,0]); Close(links[i,1]) END END CloseLinks;
 
-PROCEDURE Invoke*(dispatch: Dispatch; CONST stage: Cmd.Stage): SIGNED64;
+PROCEDURE Invoke*(dispatch: Dispatch; CONST stage: Cmd.Stage; CONST modules: Loader.Session): SIGNED64;
 BEGIN
 	IF ~R.Apply(stage.files) THEN RETURN 1 END;
-	RETURN dispatch(stage)
+	RETURN dispatch(stage,modules)
 END Invoke;
 
 (* Collect any finished workers without losing the leftmost failure order.
@@ -80,7 +80,7 @@ BEGIN
 	RETURN 0
 END Wait;
 
-PROCEDURE Start*(dispatch: Dispatch; CONST line: Cmd.Storage; VAR job: Job): BOOLEAN;
+PROCEDURE Start*(dispatch: Dispatch; CONST line: Cmd.Storage; CONST modules: Loader.Session; VAR job: Job): BOOLEAN;
 VAR links: Links; opened,started,i: SIGNED32; pid,ignored: SIGNED64; wired,done: BOOLEAN;
 BEGIN
 	job.count := 0;
@@ -100,7 +100,9 @@ BEGIN
 			CloseLinks(links,opened);
 			IF (started = 0) & line.background & (line.stages[0].files.input = 0) THEN wired := wired & EmptyInput() END;
 			IF ~wired THEN IO.ErrorLine("kernelcli: cannot connect pipeline stage"); Sys.ExitThread(1) END;
-			Sys.ExitThread(Invoke(dispatch,line.stages[started]))
+			(* Inspection sees the fork-time registry; ordinary module calls
+			   still go through the one-shot dispatcher. *)
+			Sys.ExitThread(Invoke(dispatch,line.stages[started],modules))
 		END;
 		IF pid < 0 THEN EXIT END;
 		job.workers[started].pid := pid; job.workers[started].code := 0; INC(started)
@@ -115,10 +117,10 @@ BEGIN
 	RETURN TRUE
 END Start;
 
-PROCEDURE Run*(dispatch: Dispatch; CONST line: Cmd.Storage): SIGNED64;
+PROCEDURE Run*(dispatch: Dispatch; CONST line: Cmd.Storage; CONST modules: Loader.Session): SIGNED64;
 VAR job: Job;
 BEGIN
-	IF ~Start(dispatch,line,job) THEN RETURN 1 END;
+	IF ~Start(dispatch,line,modules,job) THEN RETURN 1 END;
 	RETURN Wait(job)
 END Run;
 

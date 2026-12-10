@@ -2,13 +2,14 @@ MODULE KernelCLI;
 (* SPDX-License-Identifier: GPL-3.0-only *)
 
 IMPORT SYSTEM, Args := KernelArguments, B := KernelBuiltinNames, Cmd := KernelCommandLine, Shell := KernelShellSession, KernelObjectPaths,
-	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO, Sys := LinuxAMD64Syscalls
+	KernelPrompt, KernelCopy, KernelWC, KernelObjects, KernelCommandList, KernelShellIO, KernelIO,
+	Sys := LinuxAMD64Syscalls, Loader := KernelSymbolCheck
 	#IF KERNEL_WIDE_SHELL THEN
-	, KernelCompileCommand, KernelLinkCommand, KernelSystemClock
+	, KernelCompileCommand, KernelLinkCommand, KernelSystemClock, KernelSystemModules
 	#END
 	;
 
-PROCEDURE Dispatch(CONST stage: Cmd.Stage): SIGNED64;
+PROCEDURE Dispatch(CONST stage: Cmd.Stage; CONST modules: Loader.Session): SIGNED64;
 VAR name: ADDRESS; operands: Args.List;
 BEGIN
 	name := stage.name; operands := stage.args;
@@ -42,6 +43,9 @@ BEGIN
 	IF Args.Matches(name,B.Compile) THEN RETURN KernelCompileCommand.Run(operands)
 	ELSIF Args.Matches(name,B.Link) THEN RETURN KernelLinkCommand.Run(operands)
 	ELSIF Args.Matches(name,B.Time) THEN RETURN KernelSystemClock.Time()
+	ELSIF Args.Matches(name,B.ListModules) THEN RETURN KernelSystemModules.ListModules(modules,operands)
+	ELSIF Args.Matches(name,B.IsLoaded) THEN RETURN KernelSystemModules.IsLoaded(modules,operands)
+	ELSIF Args.Matches(name,B.ListCommands) THEN RETURN KernelSystemModules.ListCommands(modules,operands)
 	ELSIF Args.Matches(name,B.SystemWait) THEN RETURN KernelSystemClock.Wait(operands) END;
 	#END
 	IF Args.Matches(name, "--modules") THEN

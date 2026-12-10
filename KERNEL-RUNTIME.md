@@ -824,8 +824,20 @@ single foreground module commands. Put the flag before `--config` if you
 use both. Configuration files, sourced scripts, legacy recipes and nested
 shells share the same retained module state. Redirections apply only to the
 command. Built-ins and command listings keep their existing behavior.
-Pipelines and background jobs still load fresh copies; they neither read nor
-change the retained state. Without the flag, all module commands are one-shot.
+Loadable commands in pipelines and background jobs still use fresh copies;
+they do not share retained globals. Without the flag, all module commands
+are one-shot.
+
+`System.ListModules`, `System.IsLoaded Module` and `System.ListCommands Module`
+inspect the retained registry without loading anything. `System.ListModules`
+lists initialized modules in dependency-first order; `-l` (`--ln`) separates
+names with line breaks, and `-r` (`--reverse`) reverses the order. The registry
+includes retained imports and excludes built-ins, statically linked runtime
+modules, and objects that are merely available on disk. Wide objects do not
+provide the hosted module CRC, so `--crc` is not supported. Use a bare module
+name to discover commands in an object that is not retained. These inspection
+commands can run in a pipeline or background job, where they see the registry
+as it existed when the stage was forked.
 
 Use the flag only with trusted objects. Retained commands run in the shell's
 process, so a fatal trap can terminate the shell. To pick up a recompiled

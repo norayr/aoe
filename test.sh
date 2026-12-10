@@ -1617,6 +1617,37 @@ TOOL
             status=0
             env PATH= "$preview/aoe" --retain-modules MappedPeer.Status fail || status=$?
             [ "$status" -eq 255 ] || fail 'retained argv command did not preserve exit status'
+            cat > inspect.Tool <<'TOOL'
+System.ListModules > empty-registry
+MappedPeer > on-disk-commands
+System.IsLoaded MappedPeer > not-loaded
+MappedPeer.Bump
+System.ListModules | Shell.Copy > loaded
+System.ListModules -lr > reversed
+System.ListCommands MappedSeed | Shell.Copy > live-commands
+System.IsLoaded MappedPeer > is-loaded &
+wait
+TOOL
+            run env PATH= "$preview/aoe" --retain-modules < inspect.Tool
+            [ ! -s empty-registry ] || fail 'empty session listed retained modules'
+            grep -Fxq MappedPeer.Bump on-disk-commands || fail 'bare listing did not find the on-disk object'
+            printf 'Module MappedPeer is not loaded.\r\n' > expected
+            cmp expected not-loaded || fail 'metadata discovery altered session state'
+            printf ' MappedSeed MappedPeer' > expected
+            cmp expected loaded || fail 'pipeline did not see the dependency-first module registry'
+            printf '\r\nMappedPeer\r\nMappedSeed' > expected
+            cmp expected reversed || fail 'retained module list did not honor -lr'
+            printf 'MappedSeed.Bump\nMappedSeed.Read\nMappedSeed.Reset\n' > expected
+            tr -d '\r' < live-commands | LC_ALL=C sort > actual
+            cmp expected actual || fail 'retained command list did not follow checked signatures'
+            printf 'Module MappedPeer is loaded.\r\n' > expected
+            cmp expected is-loaded || fail 'background introspection did not see the fork-time registry'
+            run env PATH= "$preview/aoe" --retain-modules '--config=setup file.Tool' System.IsLoaded MappedSeed
+            contains 'Module MappedSeed is loaded.'
+            reject env PATH= "$preview/aoe" --retain-modules System.ListCommands MappedPeer
+            contains 'Module not found'
+            reject env PATH= "$preview/aoe" System.ListModules --crc
+            contains 'Unknown option'
         )
         (
             cd "$tmp/preview hosted project"
@@ -2038,6 +2069,7 @@ echo 'PASS: relocated preview aoe reproduces the bare bootstrap artifacts with P
 echo 'PASS: mapped modules initialize once, share state across checked commands, and withdraw roots on close'
 echo 'PASS: retained images share initialized imports and workers, and reject incompatible fingerprints'
 echo 'PASS: opt-in foreground module retention shares shell state without changing pipelines or background jobs'
+echo 'PASS: native System module inspection reports retained modules and commands, including in forked stages'
 cd "$tmp/selfhost"
 # Machine embeds the build date: compare two fresh generations, not a binary
 # checked in on an earlier day. The source compiler also updates symbol syntax.
